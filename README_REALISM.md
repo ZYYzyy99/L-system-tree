@@ -1,0 +1,162 @@
+# 真实感升级 · README（代码与框架总览）
+
+> 分支 `feature/realistic-texture`：在原有 L-system 分形树基础上，实施**四条写实化改造**，
+> 并保持代码命名清晰、中文注释完整。本文档说明「改了什么」和「整个框架怎么运转」，
+> 新同学打开仓库先看这一篇即可上手。
+
+---
+
+## 0. 一句话速览
+
+| 层次 | 做什么 | 主要文件 |
+| --- | --- | --- |
+| 参数 | 树形随机参数（阶段开关、枝角、叶大小…） | `Code/include/LSystem.h` |
+| 文法 | L-system 展开 + 海龟解释出骨架 | `Code/src/LSystem.cpp` |
+| 网格 | 枝干/叶片三角网格生成 | `Code/src/Tree.cpp`, `Code/src/TreeGeometry.cpp` |
+| 贴图 | 全部程序化生成（含法线贴图） | `Code/src/ProcTex.cpp`, `Code/include/ProcTex.h` |
+| 着色 | 光照 / 阴影 / 法线 / 色调映射 | `Code/shaders/*.frag` |
+| 组装 | 窗口、帧循环、四季、绘制调度 | `Code/src/WindowsApp.cpp`, `Code/include/WindowsApp.h` |
+
+本次四条改造分别落在 **着色**（① tone mapping）、**贴图**（② 写实纹理）、
+**着色+贴图**（③ 叶片 SSS/抖动）、**网格**（④ 曲面细分）。见第 1~4 节。
+
+---
+
+## 1. 代码框架总览（一帧是怎么画出来的）
+
+`WindowsApp::run()` 每帧调用 `render()`，流程如下：
+
+```
+LSystemParams ──► LSystem::buildRules / expand / interpret ──► Skeleton（branches + leaves）
+                                                                  │
+     Tree::rebuild ──┬─ buildTrunk ──┬─ TreeGeometry::buildBranchGeometry   (refined：Hermite 曲线网格)
+                     │               └─ 基础圆柱 + 关节补球                     （对比版本用）
+                     └─ buildLeaves ─┬─ 十字四边形 或 TreeGeometry::buildCurvedLeafGeometry
+                                     └─ 实例属性：pos3 + normal3 + tangent3 + size + rot + cut
+                                                                  │
+  指定帧 render()：[1] shadowPass 渲深度图 ─► [2] 天空盒 ─► [3] 地面+树干(meshShader) ─► [4] 叶子(leafShader)
+                                       │
+                       输出管线：uExposure ─► ACES 色调映射 ─► gamma(1/2.2) ─► 屏幕
+```
+
+**贴图单元分配**（同一帧内固定约定）：
+
+| 单元 | 内容 |
+| --- | --- |
+| 0 / 1 | 季节 A / B 的颜色贴图（树木、地面、叶子共用约定，用 `uBlend` 交叉淡入） |
+| 2 | Shadow Map 深度贴图（`uShadowMap`） |
+| 3 / 4 | 树皮法线贴图 A / B（仅树干段启用，`uUseNormalMap=1`；地面为 0） |
+
+**四季过渡**：`Season::indexA/indexB/blend` 给出两个相邻季节索引与混合系数，
+树干/树叶颜色贴图和法线贴图都按 `uBlend` 混合，实现春→夏→秋→冬平滑切换。
+
+---
+
+## 2. 四条写实化改造详解
+
+### ① 色彩分级：ACES 色调映射 + gamma 校正（第 1 步）
+
+- **为什么**：直出线性光照在天空/高光处会「死白」，暗部层次也被压没。
+- **改了哪**：`Code/shaders/mesh.frag`、`leaf.frag`、`skybox.frag`。
+- **关键实现**：
+
+```glsl
+vec3 tonemapACES(vec3 x) {                 // 电影级色调映射，压高光、提暗部
+    const float a = 2.51, b = 0.03, c = 2.43, d = 0.59, e = 0.14;
+    return clamp((x * (a * x + b)) / (x * (c * x + d) + e), 0.0, 1.0);
+}
+// 主函数末尾：
+color *= uExposure;          // 曝光（可整体提亮/压暗）
+color = tonemapACES(color);  // ACES
+color = pow(color, vec3(1.0 / 2.2));   // gamma 校正
+```
+
+### ② 写实程序纹理三件套（第 2 步）
+
+全部在 `Code/src/ProcTex.cpp`，纯代码生成、无素材文件、四边无缝。
+
+**树皮 + 法线贴图**（最重要）：
+
+- 抽出公共高度场 `proc::barkHeight(u, v, seed)`：竖向裂缝（fbm）+ V 形沟槽 + 细颗粒，
+  颜色贴图 `bark()` 与法线贴图 `barkNormal()` **共用同一高度场**，凹凸和明暗天然一致。
+- `bark()` 新增：皮孔（高频噪声里的深色小斑点）、竖向浅条纹，四季四套深浅色。
+- `barkNormal()`：数值微分求坡度 → 切线空间法线（R=沿切向、G=沿副法向、B=向上），
+  在 `mesh.frag` 用屏幕空间导数重建 TBN 后采样，让树皮沟壑有真实立体感。
+- 绑定：`WindowsApp::render()` 树干段把 `barkNormalTex_[iA]/[iB]` 绑到单元 3/4，
+  地面段关掉（`uUseNormalMap=0`）。
+
+**叶片**：`leaf()` 在原有五裂掌状叶 + 叶脉基础上，加了「叶基深、叶尖亮」的渐变，
+厚薄不均更像真叶。
+
+**天空**：`sky()` 重写为 天顶深蓝 → 地平线薄雾暖白 的大气渐变；双层云（大团云+碎云，
+越近地平线越淡）；太阳换成「极亮日轮 + 两级暖色光晕」；云会被阳光烘暖。
+
+### ③ 叶片次表面散射 + 叶色抖动（第 3 步）
+
+- **改了哪**：`Code/shaders/leaf.frag` + `WindowsApp::render()` 叶子段。
+- **次表面散射（SSS）**：光从叶片背后射入时，整片叶子透光发亮——
+
+```glsl
+if (!gl_FrontFacing) N = -N;                    // 背面翻转法线
+float wrapped   = clamp((ndl + 0.30) / 1.30, 0.0, 1.0);  // wrap 漫反射
+float backlit   = clamp(-ndl, 0.0, 1.0);
+float trans     = uTransmission * pow(backlit, 1.6);      // 背光透射
+color = ambient + albedo*uLightColor*wrapped*shadow
+                + albedo*uLightColor*trans*shadow;        // + 透射项
+```
+
+- **叶色抖动**：每片叶子带上随机阈值 `vThreshold`，用它做哈希种子得到 ±色相偏移，
+  同一棵树上深浅不一的叶片，打破「全树一个颜色」的塑料感。
+
+```glsl
+float j = fract(vThreshold * 127.1 + 0.5) * 2.0 - 1.0;    // [-1,1]
+vec3 jitterTint = vec3(1.0 + 0.25*j, 1.0 - 0.12*j, 1.0 - 0.18*j);
+albedo *= mix(vec3(1.0), jitterTint, uColorJitter);
+```
+
+### ④ 枝干曲线化 + 更多分段（第 4 步）
+
+- **改了哪**：`Code/src/TreeGeometry.cpp`（`buildBranchGeometry`）、`Code/src/Tree.cpp`。
+- **更多侧面**：靠近主干的圆柱侧面数 20/12/10/8 → **24/16/12/10**，表面更平滑。
+- **弯曲自适应分段**：段数 `spans = clamp(ceil((5或3) × (1 + 弯曲角×2)), 3, 10)`，
+  弯得越狠切得越细，Hermite 曲线越圆润。
+- **表皮起伏**：沿主链累计长度 `chainAlong` 做连续相位，`radius ×= 1 + 振幅×(sin+sin)`，
+  枝干表面有自然不平整，接头处相位连续不裂开；振幅随位置缓慢变化，每枝略不同。
+
+---
+
+## 3. 新参数速查（想微调改哪里）
+
+| 参数 | 作用 | 位置 |
+| --- | --- | --- |
+| `uExposure = 0.62` | 全局曝光（越大越亮，ACES 前乘上） | `WindowsApp::applyLighting()` |
+| 饱和度恢复 1.20 | ACES 压平色彩后向原色度拉回 | `mesh.frag`/`leaf.frag` 末尾 |
+| 天空曝光 0.85 + 蓝增益 `*1.06` | 天空单独曝光+gamma（不走 ACES，保住蓝天） | `skybox.frag` 内常量 |
+| `uTransmission = 0.45` | 叶片透光强度（SSS 强弱） | `WindowsApp::render()` 叶子段 |
+| `uColorJitter = 0.35` | 单叶色相抖动幅度（0=同色） | 同上 |
+| `strength = 2.2` | 树皮法线凹凸强度 | `ProcTex.cpp::barkNormal()` |
+| `bake 尺寸 512` | 树皮/法线贴图分辨率 | `WindowsApp::init()` |
+
+---
+
+## 4. 构建与运行
+
+沿用主 README：VS2026 生成器已在本机验证——
+
+```powershell
+cmake -S . -B build/vs2026-x64 -G "Visual Studio 18 2026" -A x64
+cmake --build build/vs2026-x64 --config Release --target LSystemTree --parallel
+.\Release\LSystemTree.exe
+```
+
+只改了 shader 时：`cmake -E copy_directory Code/shaders Release/shaders` 即可热更新。
+
+## 5. 命名约定（保持一致）
+
+- 变量/函数小写驼峰，常量 `k` 前缀，uniform `u` 前缀，成员 `_` 后缀。
+- 关键算法处均有中文注释说明「为什么这么做」。
+- 新增生成器与既有 `proc::` 命名风格统一，公共高度场等复用函数放匿名命名空间。
+
+---
+
+*本文档随 `feature/realistic-texture` 分支维护；四条改造均做了编译与启动冒烟验证。*
