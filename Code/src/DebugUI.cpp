@@ -72,6 +72,8 @@ bool DebugUI::draw(LSystemParams& p, SeasonCycle& season, bool& shadows,
 
         dirty |= ImGui::SliderInt("Branching levels", &p.iterations, 3, 8);
         dirty |= ImGui::SliderFloat("Branch angle", &p.angleDeg, 5.0f, 60.0f, "%.0f deg");
+        dirty |= ImGui::SliderFloat("Trunk thickness", &p.trunkThickness, 0.5f, 2.0f, "%.2fx");
+        ImGui::SetItemTooltip("整体树干粗细（全局半径倍率）。");
         if (p.improvedSkeleton) {
             dirty |= ImGui::SliderFloat("First branch height", &p.firstBranchHeight, 0.3f, 1.8f, "%.2f");
             dirty |= ImGui::SliderFloat("Main branch spread", &p.crownSpread, 1.0f, 2.5f, "%.2fx");

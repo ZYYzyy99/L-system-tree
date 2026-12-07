@@ -130,6 +130,7 @@ albedo *= mix(vec3(1.0), jitterTint, uColorJitter);
 | 参数 | 作用 | 位置 |
 | --- | --- | --- |
 | `uExposure = 0.62` | 全局曝光（越大越亮，ACES 前乘上） | `WindowsApp::applyLighting()` |
+| `trunkThickness = 1.0` | 树干粗细全局倍率（0.5~2.0，拖动即时重建） | `LSystem.h` 默认 + `DebugUI.cpp` 滑块 |
 | 饱和度恢复 1.20 | ACES 压平色彩后向原色度拉回 | `mesh.frag`/`leaf.frag` 末尾 |
 | 天空曝光 0.85 + 蓝增益 `*1.06` | 天空单独曝光+gamma（不走 ACES，保住蓝天） | `skybox.frag` 内常量 |
 | `uTransmission = 0.45` | 叶片透光强度（SSS 强弱） | `WindowsApp::render()` 叶子段 |
@@ -138,6 +139,12 @@ albedo *= mix(vec3(1.0), jitterTint, uColorJitter);
 | `bake 尺寸 512` | 树皮/法线贴图分辨率 | `WindowsApp::init()` |
 
 ---
+
+## 3.5 树干粗细（新增滑块）
+
+- 面板 Tree shape → **Trunk thickness** 滑块（0.5x~2.0x）：全局半径倍率，拖动后整棵树即时重建。
+- 原理：`LSystem.cpp::interpret()` 计算初始半径（baseRadius）时乘上 `trunkThickness`，所有枝条半径都源于它，粗细自然等比传递。
+- 效果对比（v4 树根特写，[1.0x](Demo/realism-snapshots/trunk-1.0x.png) vs [1.6x](Demo/realism-snapshots/trunk-1.6x.png)）：
 
 ## 4. 构建与运行
 

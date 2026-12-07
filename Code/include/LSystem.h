@@ -14,6 +14,7 @@ struct LSystemParams {
     float    radiusScale = 0.70f;  // 每画一段，半径乘它
     float    trunkLength = 2.0f;
     float    trunkRadius = 0.12f;
+    float    trunkThickness = 1.0f;  // 树干粗细倍率（1.0 = 原样）；UI 滑块 0.5~2.0
     float    tropism     = 0.10f;  // 向上生长的倾向
     float    leafSize    = 0.28f;
     unsigned seed        = 1234u;
