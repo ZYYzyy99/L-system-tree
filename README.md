@@ -6,6 +6,8 @@
 
 ![默认参数下的运行效果](Demo/default-view.png)
 
+当前版本全部图形效果与功能由**石翔宇**实现；**郑源羽**负责仓库维护、项目部署与任务部署。六人小组的贡献记录和后续分工见 [成员贡献与任务分工](CONTRIBUTIONS.md)。
+
 ## 1. 首次运行需要安装什么
 
 当前工程面向 **Windows x64**，使用 Windows API 和 `opengl32`，不能直接按本说明在 macOS/Linux 上构建。
@@ -151,6 +153,6 @@ VS2022 用户将预设名替换为 `vs2022-x64` 和 `vs2022-debug`。若 Git 提
 
 ## 7. 项目来源与第三方依赖
 
-本仓库用于课程小组开发，起始工程由他人打包提供，后续改动通过 Git 记录；原始工程的作者信息和授权范围待小组补充确认。本仓库未为原始工程另行声明开源许可证。
+本仓库用于课程小组开发，起始工程由石翔宇实现并以打包形式提供，后续改动通过 Git 记录。成员贡献见 [CONTRIBUTIONS.md](CONTRIBUTIONS.md)。本仓库未为原始工程另行声明开源许可证。
 
 保留第三方依赖随附的版权和许可声明：GLFW 的 `Code/include/glfw/LICENSE.md`、Dear ImGui 的 `Code/include/imgui/LICENSE.txt`，以及 GLM、stb 源文件中的许可声明。
