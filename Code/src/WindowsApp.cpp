@@ -86,9 +86,10 @@ bool WindowsApp::init(const char* title, int width, int height, bool visible) {
     if (!depthShader_.loadFromFile(assetPath("shaders/depth.vert"), assetPath("shaders/depth.frag"), "depth")) return false;
     if (!depthLeafShader_.loadFromFile(assetPath("shaders/depth_leaf.vert"), assetPath("shaders/depth_leaf.frag"), "depth_leaf")) return false;
 
-    // 四季各一套树皮 / 叶子贴图
+    // 四季各一套树皮 / 树皮法线 / 叶子贴图
     for (int i = 0; i < 4; ++i) {
         if (!barkTex_[i].create2D(512, 512, toRGBA(proc::bark(512, i)), true, Texture::Wrap::Repeat)) return false;
+        if (!barkNormalTex_[i].create2D(512, 512, toRGBA(proc::barkNormal(512, i)), true, Texture::Wrap::Repeat)) return false;
         if (!leafTex_[i].create2D(256, 256, proc::leaf(256, i), true, Texture::Wrap::ClampToEdge)) return false;
     }
 
@@ -264,6 +265,7 @@ void WindowsApp::applyLighting(const Shader& sh, const SeasonLook& look, const g
 
     sh.set("uFogColor", look.fogColor);
     sh.set("uFogDensity", kFogDensity);
+    sh.set("uExposure", 0.62f);  // 色调映射前的曝光，可整体提亮/压暗
 }
 
 void WindowsApp::shadowPass(const glm::mat4& lightMat, const SeasonLook& look, int indexA) {
@@ -325,6 +327,7 @@ void WindowsApp::render() {
     skyShader_.set("uViewProj", proj * glm::mat4(glm::mat3(view)));
     skyShader_.set("uSky", 0);
     skyShader_.set("uTint", look.skyTint);
+    skyShader_.set("uExposure", 1.0f);
     sky_.bindTexture(0);
     sky_.draw();
     glDepthMask(GL_TRUE);
@@ -333,10 +336,11 @@ void WindowsApp::render() {
 
     shadow_.bindTexture(2);
 
-    // 地面（单张草地贴图，A/B 指向同一张）
+    // 地面（单张草地贴图，A/B 指向同一张；不启用树皮法线贴图）
     meshShader_.use();
     applyLighting(meshShader_, look, lightMat);
     meshShader_.set("uModel", glm::mat4(1.0f));
+    meshShader_.set("uUseNormalMap", 0);
     meshShader_.set("uViewProj", vp);
     meshShader_.set("uBaseColor", look.groundTint);
     meshShader_.set("uTexA", 0);
@@ -347,12 +351,17 @@ void WindowsApp::render() {
     ground_.bindTexture(1);
     ground_.draw();
 
-    // 树干：两套树皮交叉淡入
+    // 树干：两套树皮交叉淡入，叠加切线空间法线贴图增强沟壑立体感
     barkTex_[iA].bind(0);
     barkTex_[iB].bind(1);
+    barkNormalTex_[iA].bind(3);
+    barkNormalTex_[iB].bind(4);
     meshShader_.set("uBaseColor", look.barkTint);
     meshShader_.set("uBlend", blend);
     meshShader_.set("uShininess", 32.0f);
+    meshShader_.set("uUseNormalMap", 1);
+    meshShader_.set("uNormalMapA", 3);
+    meshShader_.set("uNormalMapB", 4);
     tree_.drawTrunk();
 
     // 叶子
@@ -367,6 +376,8 @@ void WindowsApp::render() {
     leafShader_.set("uAlphaCutoff", 0.5f);
     leafShader_.set("uLeafDensity", look.leafDensity);
     leafShader_.set("uAmbient", look.ambient * 1.7f);
+    leafShader_.set("uTransmission", 0.45f);   // 背光透射强度（次表面散射）
+    leafShader_.set("uColorJitter", 0.35f);    // 单叶色相抖动幅度
     leafTex_[iA].bind(0);
     leafTex_[iB].bind(1);
 

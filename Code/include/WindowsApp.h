@@ -57,6 +57,7 @@ private:
     Shader depthLeafShader_;
 
     std::array<Texture, 4> barkTex_;
+    std::array<Texture, 4> barkNormalTex_;   // 树皮法线贴图（切线空间，与 barkTex 同参数）
     std::array<Texture, 4> leafTex_;
     Skybox    sky_;
     Ground    ground_;
