@@ -1,4 +1,4 @@
-﻿#include "DebugUI.h"
+#include "DebugUI.h"
 
 #include <imgui.h>
 #include <imgui_impl_glfw.h>
@@ -6,7 +6,6 @@
 
 #include <GLFW/glfw3.h>
 
-#include <cmath>
 #include <random>
 
 bool DebugUI::init(GLFWwindow* window) {
@@ -47,35 +46,64 @@ void DebugUI::endFrame() {
 bool DebugUI::wantsMouse() const { return ImGui::GetIO().WantCaptureMouse; }
 
 bool DebugUI::draw(LSystemParams& p, SeasonCycle& season, bool& shadows,
+                   bool& showLeaves, bool& resetView, bool& screenshot,
                    int branches, int leaves, float fps) {
     bool dirty = false;
 
     ImGui::SetNextWindowPos(ImVec2(12, 12), ImGuiCond_FirstUseEver);
-    ImGui::SetNextWindowSize(ImVec2(340, 560), ImGuiCond_FirstUseEver);
+    ImGui::SetNextWindowSize(ImVec2(365, 455), ImGuiCond_FirstUseEver);
     ImGui::Begin("L-System Tree");
 
     ImGui::Text("%.0f FPS   branches %d   leaves %d", fps, branches, leaves);
     ImGui::Separator();
 
-    if (ImGui::CollapsingHeader("L-System", ImGuiTreeNodeFlags_DefaultOpen)) {
-        dirty |= ImGui::SliderInt("iterations", &p.iterations, 3, 8);
-        dirty |= ImGui::SliderFloat("angle", &p.angleDeg, 5.0f, 60.0f, "%.0f deg");
-        dirty |= ImGui::SliderFloat("length scale", &p.lengthScale, 0.5f, 0.95f, "%.2f");
-        dirty |= ImGui::SliderFloat("radius scale", &p.radiusScale, 0.4f, 0.9f, "%.2f");
-        dirty |= ImGui::SliderFloat("tropism", &p.tropism, 0.0f, 0.6f, "%.2f");
-        dirty |= ImGui::SliderFloat("leaf size", &p.leafSize, 0.10f, 0.50f, "%.2f");
-
-        int seed = (int)p.seed;
-        if (ImGui::InputInt("seed", &seed)) { p.seed = (unsigned)seed; dirty = true; }
-        if (ImGui::Button("Random seed")) {
-            p.seed = std::mt19937{std::random_device{}()}();
+    if (ImGui::CollapsingHeader("Tree shape", ImGuiTreeNodeFlags_DefaultOpen)) {
+        ImGui::PushItemWidth(180.0f);
+        const char* versions[] = {
+            "Original", "1. New skeleton", "2. Branch sizes",
+            "3. Leaves along twigs", "4. Final (smooth mesh)"
+        };
+        int stage = p.generationStage();
+        if (ImGui::Combo("Compare versions", &stage, versions, IM_ARRAYSIZE(versions))) {
+            p.setGenerationStage(stage);
             dirty = true;
         }
+        ImGui::SetItemTooltip("Compare with the same tree seed and camera.");
+
+        dirty |= ImGui::SliderInt("Branching levels", &p.iterations, 3, 8);
+        dirty |= ImGui::SliderFloat("Branch angle", &p.angleDeg, 5.0f, 60.0f, "%.0f deg");
+        if (p.improvedSkeleton) {
+            dirty |= ImGui::SliderFloat("First branch height", &p.firstBranchHeight, 0.3f, 1.8f, "%.2f");
+            dirty |= ImGui::SliderFloat("Main branch spread", &p.crownSpread, 1.0f, 2.5f, "%.2fx");
+        }
+        ImGui::Checkbox("Show leaves (L)", &showLeaves);
+        if (showLeaves) {
+            dirty |= ImGui::SliderFloat("Leaf size", &p.leafSize, 0.10f, 0.50f, "%.2f");
+        }
+
+        ImGui::PopItemWidth();
+        if (ImGui::Button("Randomize tree")) {
+            static std::mt19937 rng{std::random_device{}()};
+            p.seed = rng();
+            dirty = true;
+        }
+        ImGui::SetItemTooltip("Generate a different tree with the current settings.");
         ImGui::SameLine();
-        if (ImGui::Button("Regenerate")) dirty = true;
+        if (ImGui::Button("Restore defaults")) {
+            p = LSystemParams{};
+            season.setPhase(1.0f);
+            season.speed = 0.0f;
+            showLeaves = true;
+            resetView = true;
+            dirty = true;
+        }
+
+        if (ImGui::Button("Reset view (R)")) resetView = true;
+        ImGui::SameLine();
+        if (ImGui::Button("Save screenshot (P)")) screenshot = true;
     }
 
-    if (ImGui::CollapsingHeader("Seasons", ImGuiTreeNodeFlags_DefaultOpen)) {
+    if (ImGui::CollapsingHeader("Seasons")) {
         ImGui::SliderFloat("speed", &season.speed, 0.0f, 0.5f, "%.3f /s");
         float phase = season.phase();
         if (ImGui::SliderFloat("phase", &phase, 0.0f, 4.0f, "%.2f")) season.setPhase(phase);

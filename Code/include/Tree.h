@@ -23,8 +23,8 @@ public:
     const std::string& grammar() const { return grammar_; }
 
 private:
-    void buildTrunk(const std::vector<Segment>& segs, int sides);
-    void buildLeaves(const std::vector<LeafSite>& leaves);
+    void buildTrunk(const std::vector<Segment>& segs, int sides, bool refined, float rootFlare);
+    void buildLeaves(const std::vector<LeafSite>& leaves, bool refined);
 
     LSystem   lsys_;
     Skeleton  skel_;

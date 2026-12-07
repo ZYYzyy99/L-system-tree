@@ -1,4 +1,4 @@
-﻿#pragma once
+#pragma once
 #include <GLFW/glfw3.h>
 #include "Camera.h"
 #include "DebugUI.h"
@@ -22,7 +22,8 @@ public:
     WindowsApp() = default;
     ~WindowsApp();
 
-    bool init(const char* title, int width, int height);
+    bool init(const char* title, int width, int height, bool visible = true);
+    bool captureReview(const std::string& directory);
     void run();
     void shutdown();
 
@@ -30,6 +31,7 @@ public:
 private:
     bool createWindow(const char* title);
     void handleInput(float dt);
+    void resetComparisonView();
     void render();
     void shadowPass(const glm::mat4& lightMat, const SeasonLook& look, int indexA);
     void applyLighting(const Shader& sh, const SeasonLook& look, const glm::mat4& lightMat) const;
@@ -61,6 +63,8 @@ private:
     ShadowMap shadow_;
     DebugUI   ui_;
     bool      shadows_ = true;
+    bool      showLeaves_ = true;
+    bool      screenshot_ = false;
     float     fps_ = 0.0f;
 
     bool   dragging_ = false;

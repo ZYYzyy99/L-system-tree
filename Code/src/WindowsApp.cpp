@@ -1,11 +1,14 @@
-﻿#include "WindowsApp.h"
+#include "WindowsApp.h"
 #include "GL.h"
 #include "ProcTex.h"
+#include "FrameCapture.h"
+#include <imgui.h>
 
 #include <glm/gtc/matrix_transform.hpp>
 
 #include <cstdio>
 #include <filesystem>
+#include <fstream>
 #include <vector>
 
 #ifndef GL_SHADING_LANGUAGE_VERSION
@@ -42,7 +45,7 @@ std::vector<unsigned char> toRGBA(const std::vector<unsigned char>& rgb) {
 WindowsApp::~WindowsApp() { shutdown(); }
 
 // ---------------------------------------------------------------------------
-bool WindowsApp::init(const char* title, int width, int height) {
+bool WindowsApp::init(const char* title, int width, int height, bool visible) {
     glfwSetErrorCallback([](int code, const char* desc) {
         std::fprintf(stderr, "[GLFW] error %d: %s\n", code, desc);
     });
@@ -54,6 +57,7 @@ bool WindowsApp::init(const char* title, int width, int height) {
     glfwWindowHint(GLFW_OPENGL_PROFILE, GLFW_OPENGL_CORE_PROFILE);
     glfwWindowHint(GLFW_DEPTH_BITS, 24);
     glfwWindowHint(GLFW_SAMPLES, 4);
+    glfwWindowHint(GLFW_VISIBLE, visible ? GLFW_TRUE : GLFW_FALSE);
 
     width_ = width;
     height_ = height;
@@ -92,12 +96,12 @@ bool WindowsApp::init(const char* title, int width, int height) {
     if (!ground_.create(180.0f, 4.0f)) return false;
     if (!shadow_.create(2048))         return false;
 
-    params_.iterations = 6;
+    season_.setPhase(1.0f);
+    season_.speed = 0.0f;
     tree_.rebuild(params_);
     std::printf("[Tree] branches=%d leaves=%d\n", tree_.branchCount(), tree_.leafCount());
 
-    camera_.target   = tree_.center();
-    camera_.distance = tree_.radius() * 2.6f;
+    resetComparisonView();
 
     if (!ui_.init(window_)) { std::fprintf(stderr, "imgui init failed\n"); return false; }
     return true;
@@ -107,6 +111,25 @@ bool WindowsApp::createWindow(const char* title) {
     window_ = glfwCreateWindow(width_, height_, title, nullptr, nullptr);
     if (!window_) { std::fprintf(stderr, "create window failed\n"); return false; }
     return true;
+}
+
+void WindowsApp::resetComparisonView() {
+    // 包住所有阶段的骨架，切换版本时保持同一观察尺度。
+    LSystem lsys;
+    LSystemParams comparison = params_;
+    comparison.setGenerationStage(0);
+    const Skeleton original = lsys.generate(comparison);
+    comparison.setGenerationStage(1);
+    const Skeleton step1 = lsys.generate(comparison);
+    comparison.setGenerationStage(2);
+    const Skeleton step2 = lsys.generate(comparison);
+    comparison.setGenerationStage(4);
+    const Skeleton revised = lsys.generate(comparison);
+    const glm::vec3 lo = glm::min(glm::min(original.boundsMin, step1.boundsMin), glm::min(step2.boundsMin, revised.boundsMin));
+    const glm::vec3 hi = glm::max(glm::max(original.boundsMax, step1.boundsMax), glm::max(step2.boundsMax, revised.boundsMax));
+    camera_ = Camera{};
+    camera_.target = (lo + hi) * 0.5f;
+    camera_.distance = glm::length(hi - lo) * 0.5f * 2.9f;
 }
 
 // ---------------------------------------------------------------------------
@@ -121,19 +144,94 @@ void WindowsApp::run() {
         fps_ = (dt > 0.0f) ? fps_ * 0.9f + (1.0f / dt) * 0.1f : fps_;
 
         ui_.beginFrame();
+        bool resetView = false;
         const bool dirty = ui_.draw(params_, season_, shadows_,
+                                    showLeaves_, resetView, screenshot_,
                                     tree_.branchCount(), tree_.leafCount(), fps_);
         if (dirty) tree_.rebuild(params_);
+        if (resetView) resetComparisonView();
 
         season_.update(dt);
         handleInput(dt);
         render();
         ui_.endFrame();
-
-
-
+        if (screenshot_) {
+            const auto folder = std::filesystem::path(assetPath("shaders")).parent_path() / "screenshots";
+            std::filesystem::create_directories(folder);
+            unsigned index = 1;
+            std::filesystem::path file;
+            do { file = folder / ("capture-" + std::to_string(index++) + ".png"); }
+            while (std::filesystem::exists(file));
+            int w = 0, h = 0; glfwGetFramebufferSize(window_, &w, &h);
+            std::printf("[Screenshot] %s: %s\n", saveFramebufferPng(file.string(), w, h) ? "saved" : "failed", file.string().c_str());
+            screenshot_ = false;
+        }
         glfwSwapBuffers(window_);
     }
+}
+
+bool WindowsApp::captureReview(const std::string& directory) {
+    namespace fs = std::filesystem;
+    const fs::path folder(directory);
+    if (fs::exists(folder) && !fs::is_empty(folder)) {
+        std::fprintf(stderr, "[Capture] choose an empty output directory\n"); return false;
+    }
+    fs::create_directories(folder);
+    season_.setPhase(1.0f); season_.speed = 0.0f;
+    params_ = LSystemParams{};
+    resetComparisonView();
+    std::ofstream record(folder / "capture.json");
+    record << "{\n  \"seed_camera_reference\": 1234,\n  \"camera_target\": ["
+           << camera_.target.x << ',' << camera_.target.y << ',' << camera_.target.z
+           << "],\n  \"camera_distance\": " << camera_.distance
+           << ",\n  \"yaw\": 35, \"pitch\": 12, \"fov\": 45,\n"
+           << "  \"season\": 1, \"season_speed\": 0,\n  \"images\": [\n";
+    bool first = true;
+    auto captureFrame = [&](const std::string& name) {
+        for(int frame=0;frame<3;++frame) {
+            glfwPollEvents(); ui_.beginFrame();
+            bool view=false,screenshot=false;
+            ui_.draw(params_,season_,shadows_,showLeaves_,view,screenshot,
+                     tree_.branchCount(),tree_.leafCount(),fps_);
+            render(); ui_.endFrame();
+            if(frame<2) glfwSwapBuffers(window_);
+        }
+        int w=0,h=0; glfwGetFramebufferSize(window_,&w,&h);
+        if(!saveFramebufferPng((folder/name).string(),w,h)) return false;
+        if(!first) record << ",\n";
+        first=false;
+        record << "    {\"file\": \"" << name << "\", \"width\": " << w << ", \"height\": " << h
+               << ", \"branches\": " << tree_.branchCount() << ", \"leaves\": " << tree_.leafCount()
+               << ", \"camera_target\": [" << camera_.target.x << ',' << camera_.target.y << ',' << camera_.target.z
+               << "], \"camera_distance\": " << camera_.distance << ", \"camera_pitch\": " << camera_.pitchDeg << '}';
+        glfwSwapBuffers(window_);
+        return true;
+    };
+    for(unsigned seed : {1234u,42u,2026u}) {
+        for(int stage=0;stage<=4;++stage) {
+            if(seed!=1234u && stage<2) continue;
+            params_.seed=seed;
+            params_.setGenerationStage(stage);
+            tree_.rebuild(params_);
+            for(bool leaves : {false,true}) {
+                showLeaves_=leaves;
+                const std::string name="v"+std::to_string(stage)+"-seed-"+std::to_string(seed)+
+                                       (leaves ? "-leaves.png" : "-skeleton.png");
+                if(!captureFrame(name)) return false;
+            }
+        }
+    }
+    params_=LSystemParams{};
+    showLeaves_=false;
+    camera_.target=glm::vec3(0,params_.firstBranchHeight*1.15f,0);
+    camera_.distance=3.4f; camera_.pitchDeg=8.0f;
+    for(int stage : {3,4}) {
+        params_.setGenerationStage(stage);
+        tree_.rebuild(params_);
+        if(!captureFrame("v"+std::to_string(stage)+"-root-detail.png")) return false;
+    }
+    record << "\n  ]\n}\n";
+    return true;
 }
 
 void WindowsApp::handleInput(float) {
@@ -189,7 +287,7 @@ void WindowsApp::shadowPass(const glm::mat4& lightMat, const SeasonLook& look, i
     depthLeafShader_.set("uAlphaCutoff", 0.5f);
     depthLeafShader_.set("uLeafDensity", look.leafDensity);
     leafTex_[indexA].bind(0);
-    tree_.drawLeaves();
+    if (showLeaves_) tree_.drawLeaves();
 
     glBindFramebuffer(GL_FRAMEBUFFER, 0);
     glCullFace(GL_BACK);
@@ -258,6 +356,7 @@ void WindowsApp::render() {
     tree_.drawTrunk();
 
     // 叶子
+    if (!showLeaves_) return;
     leafShader_.use();
     applyLighting(leafShader_, look, lightMat);
     leafShader_.set("uViewProj", vp);
@@ -295,8 +394,14 @@ void WindowsApp::onFramebufferSize(GLFWwindow* w, int width, int height) {
 }
 
 void WindowsApp::onKey(GLFWwindow* w, int key, int, int action, int) {
+    if (action != GLFW_PRESS) return;
     if (key == GLFW_KEY_ESCAPE && action == GLFW_PRESS)
         glfwSetWindowShouldClose(w, GLFW_TRUE);
+    auto* app = static_cast<WindowsApp*>(glfwGetWindowUserPointer(w));
+    if (!app || ImGui::GetCurrentContext() == nullptr || ImGui::GetIO().WantCaptureKeyboard) return;
+    if (key == GLFW_KEY_L) app->showLeaves_ = !app->showLeaves_;
+    if (key == GLFW_KEY_P) app->screenshot_ = true;
+    if (key == GLFW_KEY_R) app->resetComparisonView();
 }
 
 void WindowsApp::onScroll(GLFWwindow* w, double, double dy) {

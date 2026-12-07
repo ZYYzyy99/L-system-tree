@@ -46,4 +46,18 @@ add_custom_command(TARGET LSystemTree POST_BUILD
             ${CMAKE_SOURCE_DIR}/Code/shaders ${LSYS_OUT}/shaders
     COMMENT "Copying shaders -> Release/shaders")
 
+option(LSYS_BUILD_TESTS "Build CPU tree geometry checks" OFF)
+if(LSYS_BUILD_TESTS)
+    enable_testing()
+    add_executable(TreeGeometryChecks
+        tests/tree_geometry_check.cpp
+        Code/src/LSystem.cpp
+        Code/src/TreeGeometry.cpp)
+    target_include_directories(TreeGeometryChecks PRIVATE ${CMAKE_SOURCE_DIR}/Code/include)
+    if(MSVC)
+        target_compile_options(TreeGeometryChecks PRIVATE /utf-8)
+    endif()
+    add_test(NAME TreeGeometryChecks COMMAND TreeGeometryChecks)
+endif()
+
 

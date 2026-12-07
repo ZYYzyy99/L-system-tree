@@ -1,4 +1,4 @@
-﻿#pragma once
+#pragma once
 #include <glm/glm.hpp>
 #include <map>
 #include <string>
@@ -17,6 +17,35 @@ struct LSystemParams {
     float    tropism     = 0.10f;  // 向上生长的倾向
     float    leafSize    = 0.28f;
     unsigned seed        = 1234u;
+    bool     improvedSkeleton = true; // 保留原版，方便同种子对比
+    float    firstBranchHeight = 0.90f;
+    float    crownSpread = 1.65f;      // 主枝相对细枝的展开角倍率
+    bool     branchHierarchy = true;  // 关闭时保留第1步的尺寸规则
+    float    trunkStrength = 1.50f;   // 主干基础半径倍率
+    float    segmentTaper = 0.84f;    // 同一侧枝沿途的半径缩放
+    float    childRadiusScale = 0.65f;
+    float    primaryLengthScale = 1.15f;
+    float    childLengthScale = 0.78f;
+    float    branchInternodeScale = 0.90f;
+    bool     distributedLeaves = true;
+    float    leavesPerMeter = 65.0f;
+    float    leafBearingRadius = 0.045f;
+    bool     refinedMesh = true;
+    float    rootFlare = 0.65f;
+
+    int generationStage() const {
+        if (!improvedSkeleton) return 0;
+        if (!branchHierarchy) return 1;
+        if (!distributedLeaves) return 2;
+        return refinedMesh ? 4 : 3;
+    }
+
+    void setGenerationStage(int stage) {
+        improvedSkeleton = stage >= 1;
+        branchHierarchy = stage >= 2;
+        distributedLeaves = stage >= 3;
+        refinedMesh = stage >= 4;
+    }
 };
 
 // ---------------------------------------------------------------------------
@@ -31,6 +60,7 @@ struct Segment {
     float     v0 = 0.0f;          // 纹理 v 起点（沿枝条累积长度，单位米）
     float     v1 = 0.0f;          // 纹理 v 终点
     int       depth = 0;          // 分叉层级
+    int       parent = -1;        // 连接到哪一段枝条；根段为 -1
 };
 
 // ---------------------------------------------------------------------------
@@ -42,6 +72,7 @@ struct LeafSite {
     glm::vec3 tangent{1.0f, 0.0f, 0.0f};
     float     size = 0.3f;
     float     cut = 0.0f;         // 0~1 随机数，阶段7 落叶用
+    float     rotation = -1.0f;   // 负数沿用原版实例旋转
 };
 
 // ---------------------------------------------------------------------------

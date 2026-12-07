@@ -2,11 +2,11 @@
 
 计算机图形学期末大作业：使用 C++17 和 OpenGL 3.3 实现随机三维 L-system 分形树。
 
-当前功能：随机文法与种子、枝干网格、实例化叶片、程序生成纹理、立方体天空盒、地面、局部光照、Shadow Map 阴影、环绕摄像机及四季过渡。ImGui 面板支持调整迭代次数、分枝角度、枝长/半径缩放和叶片大小。
+当前功能：随机文法与种子、枝干网格、实例化叶片、程序生成纹理、立方体天空盒、地面、局部光照、Shadow Map 阴影、环绕摄像机及四季过渡。ImGui 面板支持调整树形、切换优化阶段和随机生成。
 
-![默认参数下的运行效果](Demo/default-view.png)
+![初始版本默认参数下的运行效果](Demo/default-view.png)
 
-当前版本全部图形效果与功能由**石翔宇**实现；**郑源羽**负责仓库维护、项目部署与任务部署。六人小组的贡献记录和后续分工见 [成员贡献与任务分工](CONTRIBUTIONS.md)。
+初始版本全部图形效果与功能由**石翔宇**实现；**郑源羽**负责仓库维护、项目部署与任务部署，并推进后续树形优化。六人小组的贡献记录和后续分工见 [成员贡献与任务分工](CONTRIBUTIONS.md)。
 
 ## 1. 首次运行需要安装什么
 
@@ -89,11 +89,32 @@ VS2022 的生成器名称是 `Visual Studio 17 2022`。不要共用不同生成�
 
 - 在场景中按住鼠标左键拖动：围绕树旋转视角。
 - 鼠标滚轮：缩放。
-- L-System 面板：调整迭代次数、角度、枝长/半径缩放、向上生长倾向、叶片大小及随机种子。
-- Random seed / Regenerate：重新生成树。
-- Seasons 面板：调整四季变化速度和时间轴，或切换指定季节；将 speed 设为 0 可暂停自动变化。
-- Render 面板：切换阴影。
+- `Tree shape` 面板可调整分枝层数、分枝角、首处分枝高度、主枝展开幅度和叶片大小。只显示当前版本适用的控件。
+- `Compare versions` 下拉菜单可切换原版与四步优化效果。切换时保留随机种子和视角，便于比较。
+- `Randomize tree` 用当前参数随机生成树形，`Restore defaults` 恢复默认树形、夏季和视角。
+- `Show leaves` / L 可切换叶片及其投影。R 重置对比视角，P 将当前画面保存到 exe 旁的 `screenshots` 文件夹。
+- `Seasons` 面板可选季节或调整季节变化速度，速度为 0 时暂停。 `Render` 面板可开关阴影。
 - Esc：退出。
+
+### 树形优化与版本对比
+
+启动时显示带叶片的第 4 步最终版，场景停在夏季。四步优化依次是新骨架、枝条粗细与长度分级、沿细枝分布叶片、细化枝干和叶片网格。
+
+批量导出统一条件的 V0～V4 对比图和根部近景（输出目录需为空）：
+
+```powershell
+.\Release\LSystemTree.exe --capture-review Demo/review-next
+```
+
+### 可选：运行几何检查
+
+```powershell
+cmake --preset vs2019-x64 -DLSYS_BUILD_TESTS=ON
+cmake --build build/vs2019-x64 --config Debug --target TreeGeometryChecks --parallel
+ctest --test-dir build/vs2019-x64 -C Debug --output-on-failure
+```
+
+VS2022 用户替换预设名和构建目录。测试不创建图形窗口，检查骨架/叶片不变性、父子连接、可重复生成、网格索引和法线、三角形朝向等。
 
 编译会自动将 `Code/shaders` 复制到 `Release/shaders`。运行时必须保留以下结构：
 

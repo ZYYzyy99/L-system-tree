@@ -1,6 +1,7 @@
 ﻿#version 330 core
 layout(location = 0) in vec3 aCorner;
 layout(location = 2) in vec2 aUV;
+layout(location = 1) in vec3 aNormal;
 
 layout(location = 3) in vec3  aInstPos;
 layout(location = 4) in vec3  aInstNormal;
@@ -31,7 +32,7 @@ void main() {
                            + N * aCorner.z * aInstSize;
 
     vWorldPos = world;
-    vNormal   = N;
+    vNormal   = normalize(right*aNormal.x+up*aNormal.y+N*aNormal.z);
     vUV       = aUV;
     vThreshold = aInstThreshold;
     vLightSpacePos = uLightSpace * vec4(world, 1.0);

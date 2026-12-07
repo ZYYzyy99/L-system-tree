@@ -15,6 +15,8 @@ std::string readFile(const std::string& path) {
 GLuint compileOne(GLenum type, const std::string& src, const std::string& name) {
     GLuint sh = glCreateShader(type);
     const char* p = src.c_str();
+    // GLSL 的 #version 必须从有效源码开头开始；部分驱动不接受 UTF-8 BOM。
+    if (src.compare(0, 3, "\xEF\xBB\xBF") == 0) p += 3;
     glShaderSource(sh, 1, &p, nullptr);
     glCompileShader(sh);
 

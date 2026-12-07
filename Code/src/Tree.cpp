@@ -1,5 +1,6 @@
 ﻿#include "Tree.h"
 #include <algorithm>
+#include "TreeGeometry.h"
 #include <cmath>
 #include <vector>
 
@@ -38,14 +39,20 @@ void Tree::rebuild(const LSystemParams& p) {
     skel_ = lsys_.interpret(p, lsys_.expand(p));
     grammar_ = lsys_.grammarText();
 
-    buildTrunk(skel_.branches, 8);
-    buildLeaves(skel_.leaves);
+    const bool refined=p.improvedSkeleton && p.branchHierarchy && p.distributedLeaves && p.refinedMesh;
+    buildTrunk(skel_.branches, 8, refined, p.rootFlare);
+    buildLeaves(skel_.leaves, refined);
 }
 
 // ---------------------------------------------------------------------------
 //  每段枝干生成一个圆柱管，全部合并到一个 Mesh
 // ---------------------------------------------------------------------------
-void Tree::buildTrunk(const std::vector<Segment>& segs, int sides) {
+void Tree::buildTrunk(const std::vector<Segment>& segs, int sides, bool refined, float rootFlare) {
+    if(refined) {
+        const auto mesh=buildBranchGeometry(segs,rootFlare);
+        trunkMesh_.upload(mesh.vertices,mesh.indices);
+        return;
+    }
     std::vector<Vertex>  verts;
     std::vector<uint32_t> idx;
     verts.reserve(segs.size() * sides * 2);
@@ -104,7 +111,7 @@ void Tree::buildTrunk(const std::vector<Segment>& segs, int sides) {
 // ---------------------------------------------------------------------------
 //  叶子：基础几何是十字交叉的两片四边形，位置/朝向走实例属性
 // ---------------------------------------------------------------------------
-void Tree::buildLeaves(const std::vector<LeafSite>& leaves) {
+void Tree::buildLeaves(const std::vector<LeafSite>& leaves, bool refined) {
     const float w = 0.5f;
     std::vector<Vertex>  verts;
     std::vector<uint32_t> idx;
@@ -122,13 +129,16 @@ void Tree::buildLeaves(const std::vector<LeafSite>& leaves) {
     push(w, 1.0f, 0.0f, 1.0f, 1.0f);   push(-w, 1.0f, 0.0f, 0.0f, 1.0f);
 
     idx = {0,1,2, 0,2,3};
-    leafMesh_.upload(verts, idx);
+    if(refined) {
+        const auto mesh=buildCurvedLeafGeometry();
+        leafMesh_.upload(mesh.vertices,mesh.indices);
+    } else leafMesh_.upload(verts, idx);
 
     std::vector<float> data;
     data.reserve(leaves.size() * 12);
     for (size_t i = 0; i < leaves.size(); ++i) {
         const auto& l = leaves[i];
-        const float rot = (float)((i * 2654435761u) % 6283u) * 0.001f;
+        const float rot = l.rotation >= 0.0f ? l.rotation : (float)((i * 2654435761u) % 6283u) * 0.001f;
 
         data.push_back(l.position.x); data.push_back(l.position.y); data.push_back(l.position.z);
         data.push_back(l.normal.x);   data.push_back(l.normal.y);   data.push_back(l.normal.z);

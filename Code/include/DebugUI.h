@@ -16,6 +16,7 @@ public:
     void beginFrame();
     // 返回 true 表示 L-system 参数变了，需要重建树
     bool draw(LSystemParams& params, SeasonCycle& season, bool& shadows,
+              bool& showLeaves, bool& resetView, bool& screenshot,
               int branchCount, int leafCount, float fps);
     void endFrame();
 
