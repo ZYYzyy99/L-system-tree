@@ -10,6 +10,8 @@
 
 ## 1. 首次运行需要安装什么
 
+小组提交与合并流程见 [GitHub 协作约定](GITHUB_GUIDE.md)，包括任务分支、commit 规范、PR 和同步更新。
+
 当前工程面向 **Windows x64**，使用 Windows API 和 `opengl32`，不能直接按本说明在 macOS/Linux 上构建。
 
 | 工具 | 要求 |
