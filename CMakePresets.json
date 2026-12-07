@@ -1,0 +1,45 @@
+{
+  "version": 2,
+  "configurePresets": [
+    {
+      "name": "vs2019-x64",
+      "displayName": "Visual Studio 2019 (x64)",
+      "generator": "Visual Studio 16 2019",
+      "architecture": "x64",
+      "binaryDir": "${sourceDir}/build/${presetName}"
+    },
+    {
+      "name": "vs2022-x64",
+      "displayName": "Visual Studio 2022 (x64)",
+      "generator": "Visual Studio 17 2022",
+      "architecture": "x64",
+      "binaryDir": "${sourceDir}/build/${presetName}"
+    }
+  ],
+  "buildPresets": [
+    {
+      "name": "vs2019-debug",
+      "configurePreset": "vs2019-x64",
+      "configuration": "Debug",
+      "targets": ["LSystemTree"]
+    },
+    {
+      "name": "vs2019-release",
+      "configurePreset": "vs2019-x64",
+      "configuration": "Release",
+      "targets": ["LSystemTree"]
+    },
+    {
+      "name": "vs2022-debug",
+      "configurePreset": "vs2022-x64",
+      "configuration": "Debug",
+      "targets": ["LSystemTree"]
+    },
+    {
+      "name": "vs2022-release",
+      "configurePreset": "vs2022-x64",
+      "configuration": "Release",
+      "targets": ["LSystemTree"]
+    }
+  ]
+}

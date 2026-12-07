@@ -1,0 +1,72 @@
+﻿#pragma once
+#include <GLFW/glfw3.h>
+#include "Camera.h"
+#include "DebugUI.h"
+#include "Ground.h"
+#include "LSystem.h"
+#include "Season.h"
+#include "Shader.h"
+#include "ShadowMap.h"
+#include "Skybox.h"
+#include "Texture.h"
+#include "Tree.h"
+
+#include <array>
+#include <string>
+
+// ---------------------------------------------------------------------------
+//  窗口 + 帧循环 + 场景绘制
+// ---------------------------------------------------------------------------
+class WindowsApp {
+public:
+    WindowsApp() = default;
+    ~WindowsApp();
+
+    bool init(const char* title, int width, int height);
+    void run();
+    void shutdown();
+
+
+private:
+    bool createWindow(const char* title);
+    void handleInput(float dt);
+    void render();
+    void shadowPass(const glm::mat4& lightMat, const SeasonLook& look, int indexA);
+    void applyLighting(const Shader& sh, const SeasonLook& look, const glm::mat4& lightMat) const;
+
+    static void onFramebufferSize(GLFWwindow* window, int w, int h);
+    static void onKey(GLFWwindow* window, int key, int scancode, int action, int mods);
+    static void onScroll(GLFWwindow* window, double dx, double dy);
+
+    GLFWwindow* window_ = nullptr;
+    int  width_  = 1600;
+    int  height_ = 900;
+    bool initialized_ = false;
+
+    Camera       camera_;
+    Tree         tree_;
+    LSystemParams params_;
+    SeasonCycle  season_;
+
+    Shader meshShader_;
+    Shader leafShader_;
+    Shader skyShader_;
+    Shader depthShader_;
+    Shader depthLeafShader_;
+
+    std::array<Texture, 4> barkTex_;
+    std::array<Texture, 4> leafTex_;
+    Skybox    sky_;
+    Ground    ground_;
+    ShadowMap shadow_;
+    DebugUI   ui_;
+    bool      shadows_ = true;
+    float     fps_ = 0.0f;
+
+    bool   dragging_ = false;
+    double lastX_ = 0.0, lastY_ = 0.0;
+};
+
+
+
+

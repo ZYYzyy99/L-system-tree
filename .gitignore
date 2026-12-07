@@ -1,0 +1,13 @@
+# Generated files and local configuration
+/build/
+/build-*/
+/out/
+/Release/
+/CMakeUserPresets.json
+.vs/
+*.user
+*.suo
+/tmp/
+*.log
+Thumbs.db
+.DS_Store

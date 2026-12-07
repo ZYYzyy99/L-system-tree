@@ -1,0 +1,34 @@
+﻿#pragma once
+#include "LSystem.h"
+#include "Mesh.h"
+#include <glm/glm.hpp>
+#include <string>
+
+// ---------------------------------------------------------------------------
+//  Tree：把 Skeleton 变成 GPU 网格
+//    - 所有枝段合并成 1 个 Mesh（1 次 draw call）
+//    - 叶子用实例化：十字双片 × N
+// ---------------------------------------------------------------------------
+class Tree {
+public:
+    void rebuild(const LSystemParams& p);
+
+    void drawTrunk() const;
+    void drawLeaves() const;
+
+    int branchCount() const { return (int)skel_.branches.size(); }
+    int leafCount() const { return (int)skel_.leaves.size(); }
+    glm::vec3 center() const { return skel_.center(); }
+    float radius() const { return skel_.radius(); }
+    const std::string& grammar() const { return grammar_; }
+
+private:
+    void buildTrunk(const std::vector<Segment>& segs, int sides);
+    void buildLeaves(const std::vector<LeafSite>& leaves);
+
+    LSystem   lsys_;
+    Skeleton  skel_;
+    Mesh      trunkMesh_;
+    Mesh      leafMesh_;
+    std::string grammar_;
+};

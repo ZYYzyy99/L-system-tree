@@ -1,0 +1,26 @@
+﻿#pragma once
+#include "LSystem.h"
+#include "Season.h"
+#include <string>
+
+struct GLFWwindow;
+
+// ---------------------------------------------------------------------------
+//  ImGui 调试面板：实时调 L-system 参数 / 季节 / 阴影
+// ---------------------------------------------------------------------------
+class DebugUI {
+public:
+    bool init(GLFWwindow* window);
+    void shutdown();
+
+    void beginFrame();
+    // 返回 true 表示 L-system 参数变了，需要重建树
+    bool draw(LSystemParams& params, SeasonCycle& season, bool& shadows,
+              int branchCount, int leafCount, float fps);
+    void endFrame();
+
+    bool wantsMouse() const;
+
+private:
+    bool initialized_ = false;
+};
