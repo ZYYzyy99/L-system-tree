@@ -164,15 +164,19 @@ albedo *= mix(vec3(1.0), jitterTint, uColorJitter);
     + **快频湍流**（另一组相位的高频微颤）；运动分解为沿风主拍 + 横向乱流 + 垂直微颤，
     并**绕叶柄扭转**（叶片随风翻面，法线随之变化 → 明暗起伏）；风速 <2 用 `smoothstep`
     阻尼静息（微风只有轻颤），沿风振幅随风速**非线性**增大（`0.012·v + 0.0006·v²`）。
+      - **树冠暴露度（内静外动）**：`exposure = max(径向通道, 高度通道)` —— 离树干轴越远、或越高
+        （树冠外层，`uCrownRadius` = 叶位离轴最大距离，本树实测 3.00 世界单位）摇晃幅度越大：
+        内部叶 0.25×、外层叶 1.0×（世界空间振幅 4 倍对比），内部受荫蔽更安静。
   - 阴影一致：两个 depth pass 用同一位移函数，阴影跟随树摆动；地面段 `uWindEnabled=0` 不受风。
-- uniform：`uWindDir`（固定方向 ≈ normalize(1,0,0.35)）、`uWindSpeed`、`uTime`（每帧 `glfwGetTime()`）、`uTreeHeight`。
+- uniform：`uWindDir`（固定方向 ≈ normalize(1,0,0.35)）、`uWindSpeed`、`uTime`（每帧 `glfwGetTime()`）、`uTreeHeight`、`uCrownRadius`（树冠半径，`tree_.leafSites()` 每帧算最大离轴距离）。
 - 可复现验证：`Release\LSystemTree.exe --capture-review Demo/realism-snapshots/wind-8 --wind 8`
   （capture 模式固定风时间 3.7s）；像素对比（wind-0 vs wind-8）：叶帧 1.7%~2.7% 像素明显变化、
   树根区 Δ=0，见 [wind 对比图](Demo/realism-snapshots/wind/v4-seed-1234-leaves-wind-compare.png)；
   定量脚本 `tools/wind_compare.py`。风一吹，树冠的叶子还会掉下来——见 3.7 节。
 - 叶片独立摇晃验证（新旧同帧对比：`wind-8` 旧版 vs `flutter-8` 新版，枝干位移函数未变 → 差异即**纯叶片摇晃**）：
-  v4 全树叶帧 **335 个独立变化区块、82% 为 <25px 的小块**（碎片化的叶级独立抖动，而非整簇同步摆动）；
+  v4 全树叶帧 **251 个独立变化区块、84% 为 <25px 的小块**（碎片化的叶级独立抖动，而非整簇同步摆动）；
   无风对照（`wind-0` vs `flutter-0`）**像素级零差异**（微风静息生效，未改变无风状态）；树根区 Δ=0 锚定不变。
+  树冠暴露度验证（同帧对比加暴露度前后）：内部叶带绝对运动 3.55→3.32（荫蔽生效），外部叶带 0.077 保持不变（外层摇晃不减）。
   对比图：[满树叶片摇晃](Demo/realism-snapshots/flutter/v4-seed-1234-leaves-flutter-compare.png)、
   [树根特写](Demo/realism-snapshots/flutter/v4-root-detail-flutter-compare.png)、
   [2026 种子树](Demo/realism-snapshots/flutter/v2-seed-2026-leaves-flutter-compare.png)。
