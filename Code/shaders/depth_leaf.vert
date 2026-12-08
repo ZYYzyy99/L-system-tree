@@ -1,5 +1,5 @@
 #version 330 core
-// 阴影 pass：叶子（实例化 + alpha test）——与 leaf.vert 一致的风位移，阴影跟随叶片
+// 阴影 pass：叶子（实例化 + alpha test）——与 leaf.vert 一致的风位移与独立摇晃，阴影跟随叶片
 layout(location = 0) in vec3 aCorner;
 layout(location = 2) in vec2 aUV;
 
@@ -41,14 +41,43 @@ void main() {
     vec3 right =  c * T + s * B;
     vec3 up    = -s * T + c * B;
 
+    // ===== 每片叶子独立摇晃（与 leaf.vert 完全一致）=====
+    vec2 P = aInstPos.xz + vec2(aInstThreshold) * 7.31;
+    float h1 = fract(sin(dot(P,          vec2(12.9898, 78.233))) * 43758.5453);
+    float h2 = fract(sin(dot(P + 3.7,    vec2(39.3467, 11.135))) * 57483.1123);
+    float h3 = fract(sin(dot(P + 8.1,    vec2(63.2311, 41.713))) * 28913.0581);
+
+    float flutter = 0.0, turb = 0.0, flapAmp = 0.0, turbAmp = 0.0;
+    vec3  perp = vec3(1.0, 0.0, 0.0);
+    if (uWindSpeed > 0.001) {
+        float env = 0.55 + 0.45 * sin(uTime * (1.1 + h3 * 1.6) + h2 * 6.2831);
+        float f1 = sin(uTime * (7.0 + h1 * 5.0) + h2 * 6.2831);
+        float f2 = sin(uTime * (11.0 + h3 * 4.0) + h1 * 6.2831 + 1.3);
+        flutter = f1 * (0.6 + 0.4 * f2) * env;
+        turb = sin(uTime * (23.0 + h2 * 9.0) + h3 * 6.2831)
+             * sin(uTime * (31.0 + h1 * 7.0) + h2 * 6.2831 + 2.2);
+        float windWell = smoothstep(0.0, 2.0, uWindSpeed);
+        flapAmp = (0.012 * uWindSpeed + 0.0006 * uWindSpeed * uWindSpeed) * windWell;
+        turbAmp = uWindSpeed * 0.007 * windWell;
+        perp = normalize(cross(uWindDir, vec3(0.0, 1.0, 0.0)));
+        if (dot(perp, perp) < 1e-6) perp = T;
+        float twist = (f1 + f2) * 0.5 * min(uWindSpeed * 0.07, 0.85) * windWell;
+        float tc = cos(twist), ts = sin(twist);
+        vec3 rightT = tc * right + ts * up;
+        vec3 upT    = -ts * right + tc * up;
+        right = rightT;
+        up    = upT;
+    }
+
     vec3 world = aInstPos + (right * aCorner.x + up * aCorner.y) * aInstSize
                            + N * aCorner.z * aInstSize;
 
-    // 风：与 leaf.vert 完全一致（附着点随枝 + 自身高频抖动）
     world += windDisplacement(aInstPos);
-    float leafPhase = fract(aInstThreshold * 12.9898);
-    float flap = sin(uTime * (9.0 + leafPhase * 6.0) + leafPhase * 6.2831);
-    world += uWindDir * (flap * uWindSpeed * 0.02) + vec3(0.0, flap * uWindSpeed * 0.003, 0.0);
+    if (uWindSpeed > 0.001) {
+        world += uWindDir * (flutter * flapAmp)
+               + perp      * (turb * turbAmp)
+               + vec3(0.0, flutter * uWindSpeed * 0.0025, 0.0);
+    }
 
     vUV = aUV;
     vThreshold = aInstThreshold;

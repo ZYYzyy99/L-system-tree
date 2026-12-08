@@ -71,14 +71,49 @@ void main() {
     vec3 right =  c * T + s * B;
     vec3 up    = -s * T + c * B;
 
+    // ===== 每片叶子独立摇晃：位置哈希种子 + 阵风包络 + 叠频湍流 + 绕叶柄扭转 =====
+    vec2 P = aInstPos.xz + vec2(aInstThreshold) * 7.31;
+    float h1 = fract(sin(dot(P,          vec2(12.9898, 78.233))) * 43758.5453);
+    float h2 = fract(sin(dot(P + 3.7,    vec2(39.3467, 11.135))) * 57483.1123);
+    float h3 = fract(sin(dot(P + 8.1,    vec2(63.2311, 41.713))) * 28913.0581);
+
+    float flutter = 0.0, turb = 0.0, flapAmp = 0.0, turbAmp = 0.0;
+    vec3  perp = vec3(1.0, 0.0, 0.0);
+    if (uWindSpeed > 0.001) {
+        // 慢速阵风包络：每片叶子强弱节奏互不相同
+        float env = 0.55 + 0.45 * sin(uTime * (1.1 + h3 * 1.6) + h2 * 6.2831);
+        // 中频叠频：两个错相位正弦互相调制 -> 忽大忽小的非周期扑动
+        float f1 = sin(uTime * (7.0 + h1 * 5.0) + h2 * 6.2831);
+        float f2 = sin(uTime * (11.0 + h3 * 4.0) + h1 * 6.2831 + 1.3);
+        flutter = f1 * (0.6 + 0.4 * f2) * env;
+        // 快频湍流微颤（另一组独立相位，像被气流弹一下）
+        turb = sin(uTime * (23.0 + h2 * 9.0) + h3 * 6.2831)
+             * sin(uTime * (31.0 + h1 * 7.0) + h2 * 6.2831 + 2.2);
+        // 微风静息 + 沿风非线性振幅（风越大越猛）
+        float windWell = smoothstep(0.0, 2.0, uWindSpeed);
+        flapAmp = (0.012 * uWindSpeed + 0.0006 * uWindSpeed * uWindSpeed) * windWell;
+        turbAmp = uWindSpeed * 0.007 * windWell;
+        perp = normalize(cross(uWindDir, vec3(0.0, 1.0, 0.0)));
+        if (dot(perp, perp) < 1e-6) perp = T;                 // 风向接近垂直时回退
+        // 绕叶柄扭转：叶片随风翻面，法线随扭转变化 -> 明暗起伏
+        float twist = (f1 + f2) * 0.5 * min(uWindSpeed * 0.07, 0.85) * windWell;
+        float tc = cos(twist), ts = sin(twist);
+        vec3 rightT = tc * right + ts * up;
+        vec3 upT    = -ts * right + tc * up;
+        right = rightT;
+        up    = upT;
+    }
+
     vec3 world = aInstPos + (right * aCorner.x + up * aCorner.y) * aInstSize
                            + N * aCorner.z * aInstSize;
 
-    // 风：先随附着点做枝干摇摆（保持连枝），再加叶片自身高频抖动
+    // 风：先随附着点做枝干摇摆（保持连枝），再加叶片自身独立摇晃
     world += windDisplacement(aInstPos);
-    float leafPhase = fract(aInstThreshold * 12.9898);
-    float flap = sin(uTime * (9.0 + leafPhase * 6.0) + leafPhase * 6.2831);
-    world += uWindDir * (flap * uWindSpeed * 0.02) + vec3(0.0, flap * uWindSpeed * 0.003, 0.0);
+    if (uWindSpeed > 0.001) {
+        world += uWindDir * (flutter * flapAmp)
+               + perp      * (turb * turbAmp)
+               + vec3(0.0, flutter * uWindSpeed * 0.0025, 0.0);
+    }
 
     vWorldPos = world;
     vNormal   = normalize(right*aNormal.x+up*aNormal.y+N*aNormal.z);
