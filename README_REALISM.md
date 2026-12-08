@@ -16,11 +16,12 @@
 | 贴图 | 全部程序化生成（含法线贴图） | `Code/src/ProcTex.cpp`, `Code/include/ProcTex.h` |
 | 着色 | 光照 / 阴影 / 法线 / 色调映射 | `Code/shaders/*.frag` |
 | 风 | GPU 顶点风场（枝干摇摆 + 叶片抖动，滑块控制风速） | `Code/shaders/*.vert`, `WindowsApp.cpp` |
+| 落叶 | CPU 粒子物理（量随风速，重力+阻力+风场，billboard 渲染） | `Code/include/FallingLeaves.h`, `Code/src/FallingLeaves.cpp` |
 | 组装 | 窗口、帧循环、四季、绘制调度 | `Code/src/WindowsApp.cpp`, `Code/include/WindowsApp.h` |
 
 本次四条改造分别落在 **着色**（① tone mapping）、**贴图**（② 写实纹理）、
 **着色+贴图**（③ 叶片 SSS/抖动）、**网格**（④ 曲面细分）。见第 1~4 节。
-此后又新增 **风效果**（⑤ GPU 顶点风场，见 3.6 节）。
+此后又新增 **风效果**（⑤ GPU 顶点风场，见 3.6 节）与 **落叶效果**（⑥ 随风量物理飘落，见 3.7 节）。
 
 ---
 
@@ -139,6 +140,7 @@ albedo *= mix(vec3(1.0), jitterTint, uColorJitter);
 | `uColorJitter = 0.35` | 单叶色相抖动幅度（0=同色） | 同上 |
 | `strength = 2.2` | 树皮法线凹凸强度 | `ProcTex.cpp::barkNormal()` |
 | `bake 尺寸 512` | 树皮/法线贴图分辨率 | `WindowsApp::init()` |
+| `kSpawnRate = 2.5` | 每秒落叶数 = kSpawnRate × 风速（量随风速增大） | `FallingLeaves.cpp` 常量 |
 
 ---
 
@@ -162,7 +164,30 @@ albedo *= mix(vec3(1.0), jitterTint, uColorJitter);
 - 可复现验证：`Release\LSystemTree.exe --capture-review Demo/realism-snapshots/wind-8 --wind 8`
   （capture 模式固定风时间 3.7s）；像素对比（wind-0 vs wind-8）：叶帧 1.7%~2.7% 像素明显变化、
   树根区 Δ=0，见 [wind 对比图](Demo/realism-snapshots/wind/v4-seed-1234-leaves-wind-compare.png)；
-  定量脚本 `tools/wind_compare.py`。
+  定量脚本 `tools/wind_compare.py`。风一吹，树冠的叶子还会掉下来——见 3.7 节。
+
+## 3.7 落叶效果（新增）
+
+- 面板 **Wind → Wind speed** 大于 0 时，树冠开始飘落 **落叶**：**落量随风速增大**
+  （每秒约 `kSpawnRate × 风速` 片，`kSpawnRate = 2.5`），风速 0 不生成；
+  已落下的叶子会继续飘完再停，拖动滑块即时生效、不重建树。
+- 物理：CPU 粒子系统（`Code/src/FallingLeaves.cpp`，最多 800 片活跃，开销可忽略），
+  逐帧半隐式欧拉积分——
+  - **重力 + 二次空气阻力**：`vy -= (g + k·vy·|vy|)·dt`，终端速度约 2.2 单位/s（真实落叶的缓慢下落，而非自由落体）；
+  - **水平追风**：水平速度指数趋近 `windDir × windSpeed × 0.25 × gust`
+    （`kWindDrift = 0.25`：叶面乱流使落叶水平漂移远小于风速、不会瞬间被吹走；gust 与 3.6 同一阵风公式，落叶与树枝受同一阵风）；
+  - **飘摆翻滚**：绕下落轴缓慢翻滚 + 横向正弦摆动，逐叶随机相位/频率，姿态自然。
+- 出生点 = **树冠真实叶片位置**（`Tree::leafSites()` 随机采样），所以看起来就是从树上掉下来的；
+  落地（y≤0）后 0.5s 缩小淡出回收，不会堆在地表。
+- 渲染：复用 `leafShader` 的实例布局（`leaf.vert` 挂 `uFalling=1` 走 **billboard** 分支，
+  落叶始终面向相机并随相机转身），季节着色与树冠一致——秋天掉的就是秋色叶。
+  树冠叶密度裁剪对落叶不生效（`uLeafDensity` 置 1），保证一直可见。
+- 已知取舍：落叶不参与 shadow pass（不投阴影，接受树影）；冬天 `leafDensity=0`
+  树冠无叶时落叶仍会飘落（视觉上仍合理：冬风吹落最后一批）。
+- 可复现验证：`Release\LSystemTree.exe --capture-review Demo/realism-snapshots/fall-8 --wind 8`
+  （capture 固定模拟时钟 + 同风速同种子，可复现同一串落叶）；对比图见
+  [树根特写落叶对比](Demo/realism-snapshots/fall/v4-root-detail-fall-compare.png) 与
+  [满树落叶对比](Demo/realism-snapshots/fall/v4-seed-1234-leaves-fall-compare.png)。
 
 ## 4. 构建与运行
 
@@ -184,4 +209,4 @@ cmake --build build/vs2026-x64 --config Release --target LSystemTree --parallel
 
 ---
 
-*本文档随 `feature/realistic-texture` 分支维护；既有改造与新增风效果均做了编译与启动冒烟验证。*
+*本文档随 `feature/realistic-texture` 分支维护；既有改造与新增风效果、落叶效果均做了编译与启动冒烟验证。*

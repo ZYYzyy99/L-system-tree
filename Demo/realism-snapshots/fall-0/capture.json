@@ -1,0 +1,33 @@
+{
+  "seed_camera_reference": 1234,
+  "camera_target": [0.244348,3.24502,-0.0898786],
+  "camera_distance": 14.4567,
+  "yaw": 35, "pitch": 12, "fov": 45,
+  "season": 1, "season_speed": 0,
+  "images": [
+    {"file": "v0-seed-1234-skeleton.png", "width": 1600, "height": 900, "branches": 153, "leaves": 2431, "camera_target": [0.244348,3.24502,-0.0898786], "camera_distance": 14.4567, "camera_pitch": 12},
+    {"file": "v0-seed-1234-leaves.png", "width": 1600, "height": 900, "branches": 153, "leaves": 2431, "camera_target": [0.244348,3.24502,-0.0898786], "camera_distance": 14.4567, "camera_pitch": 12},
+    {"file": "v1-seed-1234-skeleton.png", "width": 1600, "height": 900, "branches": 112, "leaves": 1137, "camera_target": [0.244348,3.24502,-0.0898786], "camera_distance": 14.4567, "camera_pitch": 12},
+    {"file": "v1-seed-1234-leaves.png", "width": 1600, "height": 900, "branches": 112, "leaves": 1137, "camera_target": [0.244348,3.24502,-0.0898786], "camera_distance": 14.4567, "camera_pitch": 12},
+    {"file": "v2-seed-1234-skeleton.png", "width": 1600, "height": 900, "branches": 112, "leaves": 1137, "camera_target": [0.244348,3.24502,-0.0898786], "camera_distance": 14.4567, "camera_pitch": 12},
+    {"file": "v2-seed-1234-leaves.png", "width": 1600, "height": 900, "branches": 112, "leaves": 1137, "camera_target": [0.244348,3.24502,-0.0898786], "camera_distance": 14.4567, "camera_pitch": 12},
+    {"file": "v3-seed-1234-skeleton.png", "width": 1600, "height": 900, "branches": 112, "leaves": 2628, "camera_target": [0.244348,3.24502,-0.0898786], "camera_distance": 14.4567, "camera_pitch": 12},
+    {"file": "v3-seed-1234-leaves.png", "width": 1600, "height": 900, "branches": 112, "leaves": 2628, "camera_target": [0.244348,3.24502,-0.0898786], "camera_distance": 14.4567, "camera_pitch": 12},
+    {"file": "v4-seed-1234-skeleton.png", "width": 1600, "height": 900, "branches": 112, "leaves": 2628, "camera_target": [0.244348,3.24502,-0.0898786], "camera_distance": 14.4567, "camera_pitch": 12},
+    {"file": "v4-seed-1234-leaves.png", "width": 1600, "height": 900, "branches": 112, "leaves": 2628, "camera_target": [0.244348,3.24502,-0.0898786], "camera_distance": 14.4567, "camera_pitch": 12},
+    {"file": "v2-seed-42-skeleton.png", "width": 1600, "height": 900, "branches": 141, "leaves": 1713, "camera_target": [0.244348,3.24502,-0.0898786], "camera_distance": 14.4567, "camera_pitch": 12},
+    {"file": "v2-seed-42-leaves.png", "width": 1600, "height": 900, "branches": 141, "leaves": 1713, "camera_target": [0.244348,3.24502,-0.0898786], "camera_distance": 14.4567, "camera_pitch": 12},
+    {"file": "v3-seed-42-skeleton.png", "width": 1600, "height": 900, "branches": 141, "leaves": 3367, "camera_target": [0.244348,3.24502,-0.0898786], "camera_distance": 14.4567, "camera_pitch": 12},
+    {"file": "v3-seed-42-leaves.png", "width": 1600, "height": 900, "branches": 141, "leaves": 3367, "camera_target": [0.244348,3.24502,-0.0898786], "camera_distance": 14.4567, "camera_pitch": 12},
+    {"file": "v4-seed-42-skeleton.png", "width": 1600, "height": 900, "branches": 141, "leaves": 3367, "camera_target": [0.244348,3.24502,-0.0898786], "camera_distance": 14.4567, "camera_pitch": 12},
+    {"file": "v4-seed-42-leaves.png", "width": 1600, "height": 900, "branches": 141, "leaves": 3367, "camera_target": [0.244348,3.24502,-0.0898786], "camera_distance": 14.4567, "camera_pitch": 12},
+    {"file": "v2-seed-2026-skeleton.png", "width": 1600, "height": 900, "branches": 107, "leaves": 1128, "camera_target": [0.244348,3.24502,-0.0898786], "camera_distance": 14.4567, "camera_pitch": 12},
+    {"file": "v2-seed-2026-leaves.png", "width": 1600, "height": 900, "branches": 107, "leaves": 1128, "camera_target": [0.244348,3.24502,-0.0898786], "camera_distance": 14.4567, "camera_pitch": 12},
+    {"file": "v3-seed-2026-skeleton.png", "width": 1600, "height": 900, "branches": 107, "leaves": 2380, "camera_target": [0.244348,3.24502,-0.0898786], "camera_distance": 14.4567, "camera_pitch": 12},
+    {"file": "v3-seed-2026-leaves.png", "width": 1600, "height": 900, "branches": 107, "leaves": 2380, "camera_target": [0.244348,3.24502,-0.0898786], "camera_distance": 14.4567, "camera_pitch": 12},
+    {"file": "v4-seed-2026-skeleton.png", "width": 1600, "height": 900, "branches": 107, "leaves": 2380, "camera_target": [0.244348,3.24502,-0.0898786], "camera_distance": 14.4567, "camera_pitch": 12},
+    {"file": "v4-seed-2026-leaves.png", "width": 1600, "height": 900, "branches": 107, "leaves": 2380, "camera_target": [0.244348,3.24502,-0.0898786], "camera_distance": 14.4567, "camera_pitch": 12},
+    {"file": "v3-root-detail.png", "width": 1600, "height": 900, "branches": 112, "leaves": 2628, "camera_target": [0,1.035,0], "camera_distance": 3.4, "camera_pitch": 8},
+    {"file": "v4-root-detail.png", "width": 1600, "height": 900, "branches": 112, "leaves": 2628, "camera_target": [0,1.035,0], "camera_distance": 3.4, "camera_pitch": 8}
+  ]
+}
