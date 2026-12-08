@@ -150,8 +150,8 @@ void WindowsApp::run() {
         bool resetView = false;
         const bool dirty = ui_.draw(params_, season_, shadows_,
                                     showLeaves_, resetView, screenshot_,
-                                    windSpeed_,
-                                    tree_.branchCount(), tree_.leafCount(), fps_);
+                                    tree_.branchCount(), tree_.leafCount(), fps_,
+                                    windSpeed_);
         if (dirty) tree_.rebuild(params_);
         if (resetView) resetComparisonView();
 
@@ -197,8 +197,8 @@ bool WindowsApp::captureReview(const std::string& directory) {
             glfwPollEvents(); ui_.beginFrame();
             bool view=false,screenshot=false;
             ui_.draw(params_,season_,shadows_,showLeaves_,view,screenshot,
-                     windSpeed_,
-                     tree_.branchCount(),tree_.leafCount(),fps_);
+                     tree_.branchCount(),tree_.leafCount(),fps_,
+                     windSpeed_);
             render(); ui_.endFrame();
             if(frame<2) glfwSwapBuffers(window_);
         }

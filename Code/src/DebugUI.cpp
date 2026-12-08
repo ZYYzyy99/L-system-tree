@@ -97,6 +97,7 @@ bool DebugUI::draw(LSystemParams& p, SeasonCycle& season, bool& shadows,
             season.speed = 0.0f;
             showLeaves = true;
             resetView = true;
+            windSpeed = 0.0f;   // Wind 滑块一并归零
             dirty = true;
         }
 
