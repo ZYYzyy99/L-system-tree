@@ -47,14 +47,15 @@ bool DebugUI::wantsMouse() const { return ImGui::GetIO().WantCaptureMouse; }
 
 bool DebugUI::draw(LSystemParams& p, SeasonCycle& season, bool& shadows,
                    bool& showLeaves, bool& resetView, bool& screenshot,
-                   int branches, int leaves, float fps, float& windSpeed) {
+                   int branches, int leaves, float fps, float& windSpeed,
+                   int fallingCount) {
     bool dirty = false;
 
     ImGui::SetNextWindowPos(ImVec2(12, 12), ImGuiCond_FirstUseEver);
     ImGui::SetNextWindowSize(ImVec2(365, 455), ImGuiCond_FirstUseEver);
     ImGui::Begin("L-System Tree");
 
-    ImGui::Text("%.0f FPS   branches %d   leaves %d", fps, branches, leaves);
+    ImGui::Text("%.0f FPS   branches %d   leaves %d   falling %d", fps, branches, leaves, fallingCount);
     ImGui::Separator();
 
     if (ImGui::CollapsingHeader("Tree shape", ImGuiTreeNodeFlags_DefaultOpen)) {

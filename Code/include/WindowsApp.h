@@ -2,6 +2,7 @@
 #include <GLFW/glfw3.h>
 #include "Camera.h"
 #include "DebugUI.h"
+#include "FallingLeaves.h"
 #include "Ground.h"
 #include "LSystem.h"
 #include "Season.h"
@@ -71,6 +72,8 @@ private:
 
     float     windSpeed_ = 0.0f;   // 风速 (m/s)，UI Wind 滑块控制
     float     windTime_  = 0.0f;   // 风动画时间（每帧取 glfwGetTime）
+    FallingLeaves falling_;        // 落叶粒子系统（量随风速，物理下落）
+    float     fallSimTime_ = 3.7f; // 落叶模拟时钟：interactive 用真实时间，capture 固定可复现
 
     bool   dragging_ = false;
     double lastX_ = 0.0, lastY_ = 0.0;

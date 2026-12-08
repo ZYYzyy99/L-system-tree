@@ -102,6 +102,7 @@ bool WindowsApp::init(const char* title, int width, int height, bool visible) {
     season_.speed = 0.0f;
     tree_.rebuild(params_);
     std::printf("[Tree] branches=%d leaves=%d\n", tree_.branchCount(), tree_.leafCount());
+    falling_.init(&tree_.leafSites());   // 落叶出生点：从树冠真实叶片位置采样
 
     resetComparisonView();
 
@@ -151,12 +152,13 @@ void WindowsApp::run() {
         const bool dirty = ui_.draw(params_, season_, shadows_,
                                     showLeaves_, resetView, screenshot_,
                                     tree_.branchCount(), tree_.leafCount(), fps_,
-                                    windSpeed_);
+                                    windSpeed_, falling_.count());
         if (dirty) tree_.rebuild(params_);
         if (resetView) resetComparisonView();
 
         season_.update(dt);
         handleInput(dt);
+        falling_.update(dt, windTime_, windSpeed_, kWindDir, 0.0f);   // 落叶物理（量随风速，0 风不落）
         render();
         ui_.endFrame();
         if (screenshot_) {
@@ -183,6 +185,12 @@ bool WindowsApp::captureReview(const std::string& directory) {
     fs::create_directories(folder);
     season_.setPhase(1.0f); season_.speed = 0.0f;
     windTime_ = 3.7f;   // 固定风相位：--wind 对比可复现
+    fallSimTime_ = 3.7f;
+    falling_.reset((unsigned)(1234u + (unsigned)(windSpeed_ * 131.0f)));   // 同风速 -> 同一串落叶，可复现
+    for (int i = 0; i < 18 && windSpeed_ > 0.01f; ++i) {   // 预热：首张图即有落叶，又不全漂出视野
+        fallSimTime_ += 0.34f;
+        falling_.update(0.34f, fallSimTime_, windSpeed_, kWindDir, 0.0f);
+    }
     params_ = LSystemParams{};
     resetComparisonView();
     std::ofstream record(folder / "capture.json");
@@ -198,7 +206,9 @@ bool WindowsApp::captureReview(const std::string& directory) {
             bool view=false,screenshot=false;
             ui_.draw(params_,season_,shadows_,showLeaves_,view,screenshot,
                      tree_.branchCount(),tree_.leafCount(),fps_,
-                     windSpeed_);
+                     windSpeed_,falling_.count());
+            fallSimTime_ += 0.34f;              // 落叶固定推进（与风时间一致，可复现）
+            falling_.update(0.34f, fallSimTime_, windSpeed_, kWindDir, 0.0f);
             render(); ui_.endFrame();
             if(frame<2) glfwSwapBuffers(window_);
         }
@@ -407,6 +417,15 @@ void WindowsApp::render() {
     glDisable(GL_CULL_FACE);
     glEnable(GL_SAMPLE_ALPHA_TO_COVERAGE);
     tree_.drawLeaves();
+
+    // 落叶：复用 leafShader 的实例布局，挂 uFalling=1 走 billboard 分支；
+    // 坐标=CPU 物理结果，不受季节密度裁剪（uLeafDensity 置 1，vThreshold 恒 < 1）
+    leafShader_.set("uFalling", 1);
+    leafShader_.set("uLeafDensity", 1.0f);
+    falling_.draw();
+    leafShader_.set("uFalling", 0);
+    leafShader_.set("uLeafDensity", look.leafDensity);
+
     glDisable(GL_SAMPLE_ALPHA_TO_COVERAGE);
     glEnable(GL_CULL_FACE);
 }

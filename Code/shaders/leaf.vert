@@ -12,6 +12,7 @@ layout(location = 8) in float aInstThreshold;
 
 uniform mat4 uViewProj;
 uniform mat4 uLightSpace;
+uniform vec3 uCameraPos;
 
 // ===== 风效果（与 mesh.vert 同步：枝干位移函数一致）=====
 uniform vec3  uWindDir;
@@ -30,6 +31,9 @@ vec3 windDisplacement(vec3 pos) {
     return uWindDir * (bend * uWindSpeed * 0.02 * heightFactor * gust);
 }
 
+// ===== 落叶：1 = CPU 物理飘落的叶子（坐标已是世界坐标，billboard 朝向相机）=====
+uniform float uFalling;
+
 out vec3 vWorldPos;
 out vec3 vNormal;
 out vec2 vUV;
@@ -37,6 +41,28 @@ out vec4 vLightSpacePos;
 out float vThreshold;
 
 void main() {
+    if (uFalling > 0.5) {
+        // 落叶：位置/翻滚角由 CPU 每帧算好（aInstPos=世界坐标）。
+        // billboard：以视线为法线建屏面基，aInstRot 做绕视线轴的翻滚。
+        vec3 center = aInstPos;
+        vec3 toCam  = normalize(uCameraPos - center);
+        vec3 right0 = cross(toCam, vec3(0.0, 1.0, 0.0));
+        vec3 right  = (length(right0) > 1e-4) ? normalize(right0) : vec3(1.0, 0.0, 0.0);
+        vec3 up     = cross(right, toCam);
+        float c = cos(aInstRot), s = sin(aInstRot);
+        vec3 r2 = c * right + s * up;
+        vec3 u2 = -s * right + c * up;
+        vec3 world = center + (r2 * aCorner.x + u2 * aCorner.y + toCam * aCorner.z) * aInstSize;
+
+        vWorldPos = world;
+        vNormal   = toCam;
+        vUV       = aUV;
+        vThreshold = aInstThreshold;
+        vLightSpacePos = uLightSpace * vec4(world, 1.0);
+        gl_Position = uViewProj * vec4(world, 1.0);
+        return;
+    }
+
     vec3 N = normalize(aInstNormal);
     vec3 T = normalize(aInstTangent - N * dot(aInstTangent, N));
     vec3 B = normalize(cross(N, T));
