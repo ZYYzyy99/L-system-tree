@@ -15,7 +15,7 @@
 | 网格 | 枝干/叶片三角网格生成 | `Code/src/Tree.cpp`, `Code/src/TreeGeometry.cpp` |
 | 贴图 | 全部程序化生成（含法线贴图） | `Code/src/ProcTex.cpp`, `Code/include/ProcTex.h` |
 | 着色 | 光照 / 阴影 / 法线 / 色调映射 | `Code/shaders/*.frag` |
-| 风 | GPU 顶点风场（枝干摇摆 + 叶片抖动，滑块控制风速） | `Code/shaders/*.vert`, `WindowsApp.cpp` |
+| 风 | GPU 顶点风场（枝干摇摆 + 每片叶子独立摇晃，滑块控制风速） | `Code/shaders/*.vert`, `WindowsApp.cpp` |
 | 落叶 | CPU 粒子物理（量随风速，重力+阻力+风场，billboard 渲染） | `Code/include/FallingLeaves.h`, `Code/src/FallingLeaves.cpp` |
 | 组装 | 窗口、帧循环、四季、绘制调度 | `Code/src/WindowsApp.cpp`, `Code/include/WindowsApp.h` |
 
@@ -158,13 +158,24 @@ albedo *= mix(vec3(1.0), jitterTint, uColorJitter);
   四个文件同步维护，无 GLSL include 机制，改动需一致）：
   - 共享 `windDisplacement(pos)`：摆幅 = 风速 × 0.02 × `(高度/树高)^1.6`（树冠摆得大、根部锚定）；
     相位 = 位置哈希噪声 + 时间 → 相邻顶点连续，枝条整体弯曲而非碎抖；慢速正弦阵风对整体调幅。
-  - 叶片：先按附着点（`aInstPos`）叠加同样的枝干位移（保证连枝），再用逐叶随机种子做高频扑动。
+  - 叶片：先按附着点（`aInstPos`）叠加同样的枝干位移（保持连枝），再叠加**逐叶独立摇晃**
+    （`leaf.vert` / `depth_leaf.vert` 同步维护）：位置哈希派生 3 个逐叶随机种子 → **慢速阵风包络**
+    （每片叶子强弱节奏互不相同）+ **中频叠频**（两个错相位正弦互相调制，忽大忽小的非周期扑动）
+    + **快频湍流**（另一组相位的高频微颤）；运动分解为沿风主拍 + 横向乱流 + 垂直微颤，
+    并**绕叶柄扭转**（叶片随风翻面，法线随之变化 → 明暗起伏）；风速 <2 用 `smoothstep`
+    阻尼静息（微风只有轻颤），沿风振幅随风速**非线性**增大（`0.012·v + 0.0006·v²`）。
   - 阴影一致：两个 depth pass 用同一位移函数，阴影跟随树摆动；地面段 `uWindEnabled=0` 不受风。
 - uniform：`uWindDir`（固定方向 ≈ normalize(1,0,0.35)）、`uWindSpeed`、`uTime`（每帧 `glfwGetTime()`）、`uTreeHeight`。
 - 可复现验证：`Release\LSystemTree.exe --capture-review Demo/realism-snapshots/wind-8 --wind 8`
   （capture 模式固定风时间 3.7s）；像素对比（wind-0 vs wind-8）：叶帧 1.7%~2.7% 像素明显变化、
   树根区 Δ=0，见 [wind 对比图](Demo/realism-snapshots/wind/v4-seed-1234-leaves-wind-compare.png)；
   定量脚本 `tools/wind_compare.py`。风一吹，树冠的叶子还会掉下来——见 3.7 节。
+- 叶片独立摇晃验证（新旧同帧对比：`wind-8` 旧版 vs `flutter-8` 新版，枝干位移函数未变 → 差异即**纯叶片摇晃**）：
+  v4 全树叶帧 **335 个独立变化区块、82% 为 <25px 的小块**（碎片化的叶级独立抖动，而非整簇同步摆动）；
+  无风对照（`wind-0` vs `flutter-0`）**像素级零差异**（微风静息生效，未改变无风状态）；树根区 Δ=0 锚定不变。
+  对比图：[满树叶片摇晃](Demo/realism-snapshots/flutter/v4-seed-1234-leaves-flutter-compare.png)、
+  [树根特写](Demo/realism-snapshots/flutter/v4-root-detail-flutter-compare.png)、
+  [2026 种子树](Demo/realism-snapshots/flutter/v2-seed-2026-leaves-flutter-compare.png)。
 
 ## 3.7 落叶效果（新增）
 
