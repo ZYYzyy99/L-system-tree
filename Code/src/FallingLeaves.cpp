@@ -96,7 +96,7 @@ void FallingLeaves::spawn(float dt, float simTime, float windSpeed, const glm::v
         const size_t idx = (size_t)(u01_(rng_) * (double)canopy_->size());
         l.pos = (*canopy_)[idx].position + glm::vec3(u01_(rng_) - 0.5f, 0.0f, u01_(rng_) - 0.5f) * 0.05f;
         l.vel      = windDir * (windSpeed * (0.2f + 0.4f * u01_(rng_)));   // 出生即随风向带初速
-        l.size     = 0.70f + 0.60f * u01_(rng_);   // 0.70~1.30：中远景清晰可辨的落叶
+        l.size     = (*canopy_)[idx].size * (0.85f + 0.30f * u01_(rng_));   // 与树冠叶子真实尺寸一致（透视下自然随视角远近缩放）
         l.rot      = u01_(rng_) * kTwoPi;
         l.rotVel   = (u01_(rng_) - 0.5f) * 6.0f;          // ±3 rad/s 翻滚
         l.flutAmp  = 0.15f + 0.35f * u01_(rng_);         // 飘摆幅度（世界单位）
