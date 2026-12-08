@@ -299,6 +299,11 @@ void WindowsApp::shadowPass(const glm::mat4& lightMat, const SeasonLook& look, i
     depthShader_.set("uWindSpeed", windSpeed_);
     depthShader_.set("uTime", windTime_);
     depthShader_.set("uTreeHeight", tree_.height());
+
+    // 树冠半径 = 叶位离树干轴的最大距离（逐叶摇晃「内/外」分界基准）
+    float crownR = 0.0f;
+    for (const auto& s : tree_.leafSites())
+        crownR = std::max(crownR, glm::length(glm::vec2(s.position.x, s.position.z)));
     tree_.drawTrunk();
 
     glDisable(GL_CULL_FACE);
@@ -308,6 +313,7 @@ void WindowsApp::shadowPass(const glm::mat4& lightMat, const SeasonLook& look, i
     depthLeafShader_.set("uWindSpeed", windSpeed_);
     depthLeafShader_.set("uTime", windTime_);
     depthLeafShader_.set("uTreeHeight", tree_.height());
+    depthLeafShader_.set("uCrownRadius", crownR);
     depthLeafShader_.set("uTexture", 0);
     depthLeafShader_.set("uAlphaCutoff", 0.5f);
     depthLeafShader_.set("uLeafDensity", look.leafDensity);
@@ -411,6 +417,11 @@ void WindowsApp::render() {
     leafShader_.set("uWindSpeed", windSpeed_);
     leafShader_.set("uTime", windTime_);
     leafShader_.set("uTreeHeight", tree_.height());
+    // 树冠半径（render 与 shadowPass 是两个函数，各算一份）
+    float crownR2 = 0.0f;
+    for (const auto& s : tree_.leafSites())
+        crownR2 = std::max(crownR2, glm::length(glm::vec2(s.position.x, s.position.z)));
+    leafShader_.set("uCrownRadius", crownR2);
     leafTex_[iA].bind(0);
     leafTex_[iB].bind(1);
 

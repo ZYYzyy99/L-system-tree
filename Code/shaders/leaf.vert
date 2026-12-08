@@ -19,6 +19,7 @@ uniform vec3  uWindDir;
 uniform float uWindSpeed;
 uniform float uTime;
 uniform float uTreeHeight;
+uniform float uCrownRadius;
 
 vec3 windDisplacement(vec3 pos) {
     if (uWindSpeed <= 0.001) return vec3(0.0);
@@ -91,12 +92,17 @@ void main() {
              * sin(uTime * (31.0 + h1 * 7.0) + h2 * 6.2831 + 2.2);
         // 微风静息 + 沿风非线性振幅（风越大越猛）
         float windWell = smoothstep(0.0, 2.0, uWindSpeed);
-        flapAmp = (0.012 * uWindSpeed + 0.0006 * uWindSpeed * uWindSpeed) * windWell;
-        turbAmp = uWindSpeed * 0.007 * windWell;
+        // 树冠径向暴露度：离树干轴越远（树冠外层）越被风吹得明显，内部受荫蔽
+        // 树冠暴露度：径向离轴越远或越高（冠面/树冠外层）风越明显，内部荫蔽 —— 两个通道取最大
+        float rExp = mix(0.25, 1.0, smoothstep(0.0, uCrownRadius, length(aInstPos.xz)));
+        float hExp = mix(0.25, 1.0, smoothstep(0.55, 1.0, clamp(aInstPos.y / max(uTreeHeight, 1e-3), 0.0, 1.0)));
+        float exposure = max(rExp, hExp);
+        flapAmp = (0.012 * uWindSpeed + 0.0006 * uWindSpeed * uWindSpeed) * windWell * exposure;
+        turbAmp = uWindSpeed * 0.007 * windWell * exposure;
         perp = normalize(cross(uWindDir, vec3(0.0, 1.0, 0.0)));
         if (dot(perp, perp) < 1e-6) perp = T;                 // 风向接近垂直时回退
-        // 绕叶柄扭转：叶片随风翻面，法线随扭转变化 -> 明暗起伏
-        float twist = (f1 + f2) * 0.5 * min(uWindSpeed * 0.07, 0.85) * windWell;
+        // 绕叶柄扭转：叶片随风翻面，法线随扭转变化 -> 明暗起伏（外层翻得更明显）
+        float twist = (f1 + f2) * 0.5 * min(uWindSpeed * 0.07, 0.85) * windWell * exposure;
         float tc = cos(twist), ts = sin(twist);
         vec3 rightT = tc * right + ts * up;
         vec3 upT    = -ts * right + tc * up;
