@@ -47,7 +47,7 @@ bool DebugUI::wantsMouse() const { return ImGui::GetIO().WantCaptureMouse; }
 
 bool DebugUI::draw(LSystemParams& p, SeasonCycle& season, bool& shadows,
                    bool& showLeaves, bool& resetView, bool& screenshot,
-                   int branches, int leaves, float fps) {
+                   int branches, int leaves, float fps, float& windSpeed) {
     bool dirty = false;
 
     ImGui::SetNextWindowPos(ImVec2(12, 12), ImGuiCond_FirstUseEver);
@@ -103,6 +103,13 @@ bool DebugUI::draw(LSystemParams& p, SeasonCycle& season, bool& shadows,
         if (ImGui::Button("Reset view (R)")) resetView = true;
         ImGui::SameLine();
         if (ImGui::Button("Save screenshot (P)")) screenshot = true;
+    }
+
+    if (ImGui::CollapsingHeader("Wind", ImGuiTreeNodeFlags_DefaultOpen)) {
+        ImGui::PushItemWidth(180.0f);
+        ImGui::SliderFloat("Wind speed", &windSpeed, 0.0f, 12.0f, "%.1f m/s");
+        ImGui::SetItemTooltip("Wind strength: branches sway and leaves flutter. 0 = calm.");
+        ImGui::PopItemWidth();
     }
 
     if (ImGui::CollapsingHeader("Seasons")) {

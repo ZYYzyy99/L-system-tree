@@ -25,6 +25,7 @@ public:
     bool init(const char* title, int width, int height, bool visible = true);
     bool captureReview(const std::string& directory);
     void run();
+    void setWindSpeed(float speed) { windSpeed_ = speed; }   // --wind 命令行（capture 模式）用
     void shutdown();
 
 
@@ -67,6 +68,9 @@ private:
     bool      showLeaves_ = true;
     bool      screenshot_ = false;
     float     fps_ = 0.0f;
+
+    float     windSpeed_ = 0.0f;   // 风速 (m/s)，UI Wind 滑块控制
+    float     windTime_  = 0.0f;   // 风动画时间（每帧取 glfwGetTime）
 
     bool   dragging_ = false;
     double lastX_ = 0.0, lastY_ = 0.0;

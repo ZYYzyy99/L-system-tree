@@ -17,6 +17,7 @@
 
 namespace {
 const glm::vec3 kSunDir = glm::normalize(glm::vec3(0.5f, 0.8f, 0.4f));
+const glm::vec3 kWindDir = glm::normalize(glm::vec3(1.0f, 0.0f, 0.35f));   // 风方向（水平）
 constexpr float kFogDensity = 0.006f;
 constexpr float kShadowBias = 0.0035f;
 constexpr int   kPCFRadius  = 2;
@@ -141,6 +142,7 @@ void WindowsApp::run() {
         const double now = glfwGetTime();
         const float dt = (float)(now - lastTime);
         lastTime = now;
+        windTime_ = (float)now;   // 风动画时间
 
         fps_ = (dt > 0.0f) ? fps_ * 0.9f + (1.0f / dt) * 0.1f : fps_;
 
@@ -148,6 +150,7 @@ void WindowsApp::run() {
         bool resetView = false;
         const bool dirty = ui_.draw(params_, season_, shadows_,
                                     showLeaves_, resetView, screenshot_,
+                                    windSpeed_,
                                     tree_.branchCount(), tree_.leafCount(), fps_);
         if (dirty) tree_.rebuild(params_);
         if (resetView) resetComparisonView();
@@ -179,6 +182,7 @@ bool WindowsApp::captureReview(const std::string& directory) {
     }
     fs::create_directories(folder);
     season_.setPhase(1.0f); season_.speed = 0.0f;
+    windTime_ = 3.7f;   // 固定风相位：--wind 对比可复现
     params_ = LSystemParams{};
     resetComparisonView();
     std::ofstream record(folder / "capture.json");
@@ -193,6 +197,7 @@ bool WindowsApp::captureReview(const std::string& directory) {
             glfwPollEvents(); ui_.beginFrame();
             bool view=false,screenshot=false;
             ui_.draw(params_,season_,shadows_,showLeaves_,view,screenshot,
+                     windSpeed_,
                      tree_.branchCount(),tree_.leafCount(),fps_);
             render(); ui_.endFrame();
             if(frame<2) glfwSwapBuffers(window_);
@@ -280,11 +285,19 @@ void WindowsApp::shadowPass(const glm::mat4& lightMat, const SeasonLook& look, i
     depthShader_.use();
     depthShader_.set("uModel", glm::mat4(1.0f));
     depthShader_.set("uLightSpace", lightMat);
+    depthShader_.set("uWindDir", kWindDir);
+    depthShader_.set("uWindSpeed", windSpeed_);
+    depthShader_.set("uTime", windTime_);
+    depthShader_.set("uTreeHeight", tree_.height());
     tree_.drawTrunk();
 
     glDisable(GL_CULL_FACE);
     depthLeafShader_.use();
     depthLeafShader_.set("uLightSpace", lightMat);
+    depthLeafShader_.set("uWindDir", kWindDir);
+    depthLeafShader_.set("uWindSpeed", windSpeed_);
+    depthLeafShader_.set("uTime", windTime_);
+    depthLeafShader_.set("uTreeHeight", tree_.height());
     depthLeafShader_.set("uTexture", 0);
     depthLeafShader_.set("uAlphaCutoff", 0.5f);
     depthLeafShader_.set("uLeafDensity", look.leafDensity);
@@ -341,6 +354,11 @@ void WindowsApp::render() {
     applyLighting(meshShader_, look, lightMat);
     meshShader_.set("uModel", glm::mat4(1.0f));
     meshShader_.set("uUseNormalMap", 0);
+    meshShader_.set("uWindDir", kWindDir);
+    meshShader_.set("uWindSpeed", windSpeed_);
+    meshShader_.set("uTime", windTime_);
+    meshShader_.set("uTreeHeight", tree_.height());
+    meshShader_.set("uWindEnabled", 0);   // 地面不受风
     meshShader_.set("uViewProj", vp);
     meshShader_.set("uBaseColor", look.groundTint);
     meshShader_.set("uTexA", 0);
@@ -362,6 +380,7 @@ void WindowsApp::render() {
     meshShader_.set("uUseNormalMap", 1);
     meshShader_.set("uNormalMapA", 3);
     meshShader_.set("uNormalMapB", 4);
+    meshShader_.set("uWindEnabled", 1);   // 树干/树枝受风
     tree_.drawTrunk();
 
     // 叶子
@@ -378,6 +397,10 @@ void WindowsApp::render() {
     leafShader_.set("uAmbient", look.ambient * 1.7f);
     leafShader_.set("uTransmission", 0.45f);   // 背光透射强度（次表面散射）
     leafShader_.set("uColorJitter", 0.35f);    // 单叶色相抖动幅度
+    leafShader_.set("uWindDir", kWindDir);
+    leafShader_.set("uWindSpeed", windSpeed_);
+    leafShader_.set("uTime", windTime_);
+    leafShader_.set("uTreeHeight", tree_.height());
     leafTex_[iA].bind(0);
     leafTex_[iB].bind(1);
 

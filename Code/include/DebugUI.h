@@ -1,4 +1,4 @@
-﻿#pragma once
+#pragma once
 #include "LSystem.h"
 #include "Season.h"
 #include <string>
@@ -17,7 +17,7 @@ public:
     // 返回 true 表示 L-system 参数变了，需要重建树
     bool draw(LSystemParams& params, SeasonCycle& season, bool& shadows,
               bool& showLeaves, bool& resetView, bool& screenshot,
-              int branchCount, int leafCount, float fps);
+              int branchCount, int leafCount, float fps, float& windSpeed);
     void endFrame();
 
     bool wantsMouse() const;
