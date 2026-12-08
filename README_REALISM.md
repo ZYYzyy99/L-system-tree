@@ -15,10 +15,12 @@
 | 网格 | 枝干/叶片三角网格生成 | `Code/src/Tree.cpp`, `Code/src/TreeGeometry.cpp` |
 | 贴图 | 全部程序化生成（含法线贴图） | `Code/src/ProcTex.cpp`, `Code/include/ProcTex.h` |
 | 着色 | 光照 / 阴影 / 法线 / 色调映射 | `Code/shaders/*.frag` |
+| 风 | GPU 顶点风场（枝干摇摆 + 叶片抖动，滑块控制风速） | `Code/shaders/*.vert`, `WindowsApp.cpp` |
 | 组装 | 窗口、帧循环、四季、绘制调度 | `Code/src/WindowsApp.cpp`, `Code/include/WindowsApp.h` |
 
 本次四条改造分别落在 **着色**（① tone mapping）、**贴图**（② 写实纹理）、
 **着色+贴图**（③ 叶片 SSS/抖动）、**网格**（④ 曲面细分）。见第 1~4 节。
+此后又新增 **风效果**（⑤ GPU 顶点风场，见 3.6 节）。
 
 ---
 
@@ -146,6 +148,22 @@ albedo *= mix(vec3(1.0), jitterTint, uColorJitter);
 - 原理：`LSystem.cpp::interpret()` 计算初始半径（baseRadius）时乘上 `trunkThickness`，所有枝条半径都源于它，粗细自然等比传递。
 - 效果对比（v4 树根特写，[1.0x](Demo/realism-snapshots/trunk-1.0x.png) vs [1.6x](Demo/realism-snapshots/trunk-1.6x.png)）：
 
+## 3.6 风效果（新增）
+
+- 面板 Wind → **Wind speed** 滑块（0~12 m/s）：**0 = 无风**；数值越大，**树枝摇摆**和**叶片抖动**
+  幅度越大，拖动即时生效、不重建树。
+- 原理：全部在 **GPU 顶点着色器** 完成（`mesh.vert` / `leaf.vert` / `depth.vert` / `depth_leaf.vert`
+  四个文件同步维护，无 GLSL include 机制，改动需一致）：
+  - 共享 `windDisplacement(pos)`：摆幅 = 风速 × 0.02 × `(高度/树高)^1.6`（树冠摆得大、根部锚定）；
+    相位 = 位置哈希噪声 + 时间 → 相邻顶点连续，枝条整体弯曲而非碎抖；慢速正弦阵风对整体调幅。
+  - 叶片：先按附着点（`aInstPos`）叠加同样的枝干位移（保证连枝），再用逐叶随机种子做高频扑动。
+  - 阴影一致：两个 depth pass 用同一位移函数，阴影跟随树摆动；地面段 `uWindEnabled=0` 不受风。
+- uniform：`uWindDir`（固定方向 ≈ normalize(1,0,0.35)）、`uWindSpeed`、`uTime`（每帧 `glfwGetTime()`）、`uTreeHeight`。
+- 可复现验证：`Release\LSystemTree.exe --capture-review Demo/realism-snapshots/wind-8 --wind 8`
+  （capture 模式固定风时间 3.7s）；像素对比（wind-0 vs wind-8）：叶帧 1.7%~2.7% 像素明显变化、
+  树根区 Δ=0，见 [wind 对比图](Demo/realism-snapshots/wind/v4-seed-1234-leaves-wind-compare.png)；
+  定量脚本 `tools/wind_compare.py`。
+
 ## 4. 构建与运行
 
 沿用主 README：VS2026 生成器已在本机验证——
@@ -166,4 +184,4 @@ cmake --build build/vs2026-x64 --config Release --target LSystemTree --parallel
 
 ---
 
-*本文档随 `feature/realistic-texture` 分支维护；四条改造均做了编译与启动冒烟验证。*
+*本文档随 `feature/realistic-texture` 分支维护；既有改造与新增风效果均做了编译与启动冒烟验证。*
