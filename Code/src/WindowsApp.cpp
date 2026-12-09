@@ -86,6 +86,7 @@ bool WindowsApp::init(const char* title, int width, int height, bool visible) {
     if (!skyShader_.loadFromFile(assetPath("shaders/skybox.vert"), assetPath("shaders/skybox.frag"), "skybox")) return false;
     if (!depthShader_.loadFromFile(assetPath("shaders/depth.vert"), assetPath("shaders/depth.frag"), "depth")) return false;
     if (!depthLeafShader_.loadFromFile(assetPath("shaders/depth_leaf.vert"), assetPath("shaders/depth_leaf.frag"), "depth_leaf")) return false;
+    if (!snowShader_.loadFromFile(assetPath("shaders/snow.vert"), assetPath("shaders/snow.frag"), "snow")) return false;
 
     // 四季各一套树皮 / 树皮法线 / 叶子贴图
     for (int i = 0; i < 4; ++i) {
@@ -103,6 +104,7 @@ bool WindowsApp::init(const char* title, int width, int height, bool visible) {
     tree_.rebuild(params_);
     std::printf("[Tree] branches=%d leaves=%d\n", tree_.branchCount(), tree_.leafCount());
     falling_.init(&tree_.leafSites());   // 落叶出生点：从树冠真实叶片位置采样
+    snow_.init(5000);                    // 降雪粒子（冬季才可见）
 
     resetComparisonView();
 
@@ -159,6 +161,10 @@ void WindowsApp::run() {
         season_.update(dt);
         handleInput(dt);
         falling_.update(dt, windTime_, windSpeed_, kWindDir, 0.0f);   // 落叶物理（量随风速，0 风不落）
+
+        // 降雪：强度跟随"冬季权重"，其它季节自动为 0
+        snowIntensity_ = winterWeight();
+        snow_.update(dt, snowIntensity_, windSpeed_, kWindDir, camera_.target);
         render();
         ui_.endFrame();
         if (screenshot_) {
@@ -173,6 +179,7 @@ void WindowsApp::run() {
             screenshot_ = false;
         }
         glfwSwapBuffers(window_);
+
     }
 }
 
@@ -335,6 +342,15 @@ void WindowsApp::render() {
     const float blend = season_.blend();
     const SeasonLook look = blendLook(seasonLook(iA), seasonLook(iB), blend);
 
+    // 冬季权重：0=非冬季，1=纯冬季（用于积雪与降雪强度）
+    const float winter    = winterWeight();
+    const float snowCover = glm::smoothstep(0.12f, 0.80f, winter);
+
+    // 秋季权重：草地褪成裸土。入冬后土仍在雪下面，所以取两者的较大值
+    const float autumn    = autumnWeight();
+    const float dirtBase  = (autumn > winter * 0.85f) ? autumn : winter * 0.85f;
+    const float dirtCover = glm::smoothstep(0.00f, 0.55f, dirtBase);
+
     const float aspect = (float)fbW / (float)fbH;
     const glm::mat4 proj = camera_.projection(aspect);
     const glm::mat4 view = camera_.view();
@@ -381,9 +397,15 @@ void WindowsApp::render() {
     meshShader_.set("uTexB", 1);
     meshShader_.set("uBlend", 0.0f);
     meshShader_.set("uShininess", 8.0f);
+    meshShader_.set("uSnowAmount", snowCover);                 // 地面积雪
+    meshShader_.set("uSnowColor", glm::vec3(0.88f, 0.92f, 0.98f));
+    meshShader_.set("uDirtAmount", dirtCover);                 // 秋季裸土
+    meshShader_.set("uDirtColor", glm::vec3(0.18f, 0.14f, 0.11f));
     ground_.bindTexture(0);
     ground_.bindTexture(1);
     ground_.draw();
+    meshShader_.set("uSnowAmount", 0.0f);                      // 树干/树枝不积雪
+    meshShader_.set("uDirtAmount", 0.0f);
 
     // 树干：两套树皮交叉淡入，叠加切线空间法线贴图增强沟壑立体感
     barkTex_[iA].bind(0);
@@ -400,7 +422,7 @@ void WindowsApp::render() {
     tree_.drawTrunk();
 
     // 叶子
-    if (!showLeaves_) return;
+    if (!showLeaves_) { drawSnow(vp, view); return; }
     leafShader_.use();
     applyLighting(leafShader_, look, lightMat);
     leafShader_.set("uViewProj", vp);
@@ -439,6 +461,38 @@ void WindowsApp::render() {
 
     glDisable(GL_SAMPLE_ALPHA_TO_COVERAGE);
     glEnable(GL_CULL_FACE);
+
+    drawSnow(vp, view);   // 雪最后画：半透明，不写深度
+}
+
+// ---------------------------------------------------------------------------
+float WindowsApp::winterWeight() const {
+    const int iA = season_.indexA();
+    const int iB = season_.indexB();
+    const float b = season_.blend();
+    if (iA == 3) return 1.0f - b;   // 冬 -> 春
+    if (iB == 3) return b;          // 秋 -> 冬
+    return 0.0f;
+}
+
+// 秋季权重：草地开始褪成裸土（入冬后土仍在雪下面，所以要保留）
+float WindowsApp::autumnWeight() const {
+    const int iA = season_.indexA();
+    const int iB = season_.indexB();
+    const float b = season_.blend();
+    if (iA == 2) return 1.0f - b;   // 秋 -> 冬
+    if (iB == 2) return b;          // 夏 -> 秋
+    return 0.0f;
+}
+
+void WindowsApp::drawSnow(const glm::mat4& viewProj, const glm::mat4& view) {
+    if (snowIntensity_ <= 0.001f) return;
+
+    snowShader_.use();
+    snowShader_.set("uCamPos", camera_.position());
+    snowShader_.set("uColor", glm::vec3(0.98f, 0.99f, 1.0f));
+    snowShader_.set("uExposure", 1.35f);   // 雪花比雪地更亮，否则白对白看不见
+    snow_.draw(snowShader_, viewProj, view);
 }
 
 // ---------------------------------------------------------------------------
@@ -472,6 +526,16 @@ void WindowsApp::onScroll(GLFWwindow* w, double, double dy) {
     auto* app = (WindowsApp*)glfwGetWindowUserPointer(w);
     if (app) app->camera_.zoom((float)dy);
 }
+
+
+
+
+
+
+
+
+
+
 
 
 
