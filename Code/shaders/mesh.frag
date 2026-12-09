@@ -1,4 +1,4 @@
-#version 330 core
+﻿#version 330 core
 in vec3 vWorldPos;
 in vec3 vNormal;
 in vec2 vUV;
@@ -25,10 +25,53 @@ uniform int   uPCFRadius;
 uniform vec3  uFogColor;
 uniform float uFogDensity;
 
+uniform float uSnowAmount;     // 地面积雪覆盖度 0~1（树干绘制时置 0）
+uniform vec3  uSnowColor;      // 积雪颜色
+uniform float uDirtAmount;     // 秋季泥土化程度 0~1（树干绘制时置 0）
+uniform vec3  uDirtColor;      // 裸土颜色
+
 uniform sampler2D uNormalMapA; // 树皮法线贴图（季节 A）
 uniform sampler2D uNormalMapB; // 树皮法线贴图（季节 B）
 uniform int   uUseNormalMap;   // 1 = 启用(树干)，0 = 关闭(地面)
 uniform float uExposure;       // 曝光参数，色彩分级用
+
+// ---- 地表斑块噪声：让裸土/积雪成片覆盖，而不是整体调色 ----
+float hash21(vec2 p) {
+    p = fract(p * vec2(123.34, 456.21));
+    p += dot(p, p + 45.32);
+    return fract(p.x * p.y);
+}
+
+float vnoise(vec2 p) {
+    vec2 i = floor(p);
+    vec2 f = fract(p);
+    f = f * f * (3.0 - 2.0 * f);
+    float a = hash21(i);
+    float b = hash21(i + vec2(1.0, 0.0));
+    float c = hash21(i + vec2(0.0, 1.0));
+    float d = hash21(i + vec2(1.0, 1.0));
+    return mix(mix(a, b, f.x), mix(c, d, f.x), f.y);
+}
+
+// 3 个八度：大斑块 + 边缘碎斑，够用且不贵
+float fbm2(vec2 p) {
+    float s = 0.0;
+    float a = 0.5;
+    for (int i = 0; i < 3; ++i) {
+        s += a * vnoise(p);
+        p *= 2.03;
+        a *= 0.5;
+    }
+    return s;
+}
+
+// amount 0->1：阈值从"只有最高点露头"扫到"全覆盖"
+// 交界处保留噪声的不规则边缘，于是呈现交织的斑块
+float coverMask(float amount, float n) {
+    float t = 1.0 - amount;
+    float m = smoothstep(t + 0.08, t + 0.38, n);   // 峰值也留一点未覆盖的斑
+    return m * smoothstep(0.0, 0.12, amount);
+}
 
 // ---- ACES 电影级色调映射：压高光、提暗部，消除死白 ----
 vec3 tonemapACES(vec3 x) {
@@ -85,6 +128,27 @@ vec3 appliedNormal(vec3 N) {
 void main() {
     vec3 albedo = mix(texture(uTexA, vUV).rgb, texture(uTexB, vUV).rgb, uBlend) * uBaseColor;
 
+    // 地表季节覆盖：世界坐标噪声做"斑块遮罩"，
+    // 让裸土/积雪一片片长出来，交界处自然交错
+    if (uSnowAmount > 0.001 || uDirtAmount > 0.001) {
+        vec2 wp = vWorldPos.xz;
+
+        float nBig  = fbm2(wp * 0.22);           // 4~5 米尺度的大斑块
+        float nFine = fbm2(wp * 0.90 + 11.7);    // 边界处的碎斑
+        float n     = nBig * 0.62 + nFine * 0.38;
+
+        // ① 秋天：草色褪去，露出斑驳裸土
+        float dirtMask = coverMask(uDirtAmount, n);
+        vec3 soil = uDirtColor * (0.72 + 0.55 * nFine);
+        albedo = mix(albedo, soil, dirtMask);
+
+        // ② 冬天：雪盖在土上，用另一套相位，和土斑交错
+        float nSnow = nBig * 0.55 + nFine * 0.45 + 0.06;
+        float snowMask = coverMask(uSnowAmount, nSnow);
+        vec3 snowy = uSnowColor * (0.93 + 0.10 * nFine);
+        albedo = mix(albedo, snowy, snowMask);
+    }
+
     vec3 N = normalize(appliedNormal(vNormal));
     vec3 L = normalize(uLightDir);
     vec3 V = normalize(uCameraPos - vWorldPos);
@@ -115,3 +179,8 @@ void main() {
 
     FragColor = vec4(color, 1.0);
 }
+
+
+
+
+
