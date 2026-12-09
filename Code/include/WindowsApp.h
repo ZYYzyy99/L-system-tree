@@ -2,6 +2,7 @@
 #include <GLFW/glfw3.h>
 #include "Camera.h"
 #include "DebugUI.h"
+#include "FallingLeaves.h"
 #include "Ground.h"
 #include "LSystem.h"
 #include "Season.h"
@@ -25,6 +26,7 @@ public:
     bool init(const char* title, int width, int height, bool visible = true);
     bool captureReview(const std::string& directory);
     void run();
+    void setWindSpeed(float speed) { windSpeed_ = speed; }   // --wind 命令行（capture 模式）用
     void shutdown();
 
 
@@ -57,6 +59,7 @@ private:
     Shader depthLeafShader_;
 
     std::array<Texture, 4> barkTex_;
+    std::array<Texture, 4> barkNormalTex_;   // 树皮法线贴图（切线空间，与 barkTex 同参数）
     std::array<Texture, 4> leafTex_;
     Skybox    sky_;
     Ground    ground_;
@@ -66,6 +69,11 @@ private:
     bool      showLeaves_ = true;
     bool      screenshot_ = false;
     float     fps_ = 0.0f;
+
+    float     windSpeed_ = 0.0f;   // 风速 (m/s)，UI Wind 滑块控制
+    float     windTime_  = 0.0f;   // 风动画时间（每帧取 glfwGetTime）
+    FallingLeaves falling_;        // 落叶粒子系统（量随风速，物理下落）
+    float     fallSimTime_ = 3.7f; // 落叶模拟时钟：interactive 用真实时间，capture 固定可复现
 
     bool   dragging_ = false;
     double lastX_ = 0.0, lastY_ = 0.0;

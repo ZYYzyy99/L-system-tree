@@ -47,14 +47,15 @@ bool DebugUI::wantsMouse() const { return ImGui::GetIO().WantCaptureMouse; }
 
 bool DebugUI::draw(LSystemParams& p, SeasonCycle& season, bool& shadows,
                    bool& showLeaves, bool& resetView, bool& screenshot,
-                   int branches, int leaves, float fps) {
+                   int branches, int leaves, float fps, float& windSpeed,
+                   int fallingCount) {
     bool dirty = false;
 
     ImGui::SetNextWindowPos(ImVec2(12, 12), ImGuiCond_FirstUseEver);
     ImGui::SetNextWindowSize(ImVec2(365, 455), ImGuiCond_FirstUseEver);
     ImGui::Begin("L-System Tree");
 
-    ImGui::Text("%.0f FPS   branches %d   leaves %d", fps, branches, leaves);
+    ImGui::Text("%.0f FPS   branches %d   leaves %d   falling %d", fps, branches, leaves, fallingCount);
     ImGui::Separator();
 
     if (ImGui::CollapsingHeader("Tree shape", ImGuiTreeNodeFlags_DefaultOpen)) {
@@ -72,6 +73,8 @@ bool DebugUI::draw(LSystemParams& p, SeasonCycle& season, bool& shadows,
 
         dirty |= ImGui::SliderInt("Branching levels", &p.iterations, 3, 8);
         dirty |= ImGui::SliderFloat("Branch angle", &p.angleDeg, 5.0f, 60.0f, "%.0f deg");
+        dirty |= ImGui::SliderFloat("Trunk thickness", &p.trunkThickness, 0.5f, 2.0f, "%.2fx");
+        ImGui::SetItemTooltip("Overall trunk thickness (global radius multiplier).");
         if (p.improvedSkeleton) {
             dirty |= ImGui::SliderFloat("First branch height", &p.firstBranchHeight, 0.3f, 1.8f, "%.2f");
             dirty |= ImGui::SliderFloat("Main branch spread", &p.crownSpread, 1.0f, 2.5f, "%.2fx");
@@ -95,12 +98,20 @@ bool DebugUI::draw(LSystemParams& p, SeasonCycle& season, bool& shadows,
             season.speed = 0.0f;
             showLeaves = true;
             resetView = true;
+            windSpeed = 0.0f;   // Wind 滑块一并归零
             dirty = true;
         }
 
         if (ImGui::Button("Reset view (R)")) resetView = true;
         ImGui::SameLine();
         if (ImGui::Button("Save screenshot (P)")) screenshot = true;
+    }
+
+    if (ImGui::CollapsingHeader("Wind", ImGuiTreeNodeFlags_DefaultOpen)) {
+        ImGui::PushItemWidth(180.0f);
+        ImGui::SliderFloat("Wind speed", &windSpeed, 0.0f, 12.0f, "%.1f m/s");
+        ImGui::SetItemTooltip("Wind strength: branches sway and leaves flutter. 0 = calm.");
+        ImGui::PopItemWidth();
     }
 
     if (ImGui::CollapsingHeader("Seasons")) {

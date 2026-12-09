@@ -55,6 +55,10 @@ TreeGeometry buildBranchGeometry(const std::vector<Segment>& branches,float root
     }
     for(size_t i=0;i<count;++i) for(int child:children[i])
         if(branches[child].depth==branches[i].depth) { continuation[i]=child; break; }
+    // 沿主链累计每段起点到树根的长度：表皮起伏用它做连续相位，接头处不会断裂
+    std::vector<float> chainAlong(count,0.0f);
+    for(size_t i=0;i<count;++i)
+        if(branches[i].parent>=0) chainAlong[i]=chainAlong[branches[i].parent]+length[branches[i].parent];
     for(size_t i=0;i<count;++i) {
         const auto& s=branches[i];
         const int parent=s.parent,next=continuation[i];
@@ -66,8 +70,13 @@ TreeGeometry buildBranchGeometry(const std::vector<Segment>& branches,float root
         const float startSlope=sameAxis ? (slope[parent]+slope[i])*0.5f : slope[i];
         const float finishSlope=next>=0 ? (slope[i]+slope[next])*0.5f : slope[i];
         glm::vec3 ref=projectedRef(sameAxis ? endRef[parent] : s.ref,startAxis);
-        const int sides=s.depth==0 ? 20 : (s.depth==1 ? 12 : (s.depth==2 ? 10 : 8));
-        const int spans=length[i]>0.60f ? 5 : 3;
+        // 更多侧面数：越靠近主干段数越多，圆柱表面越平滑（原 20/12/10/8 -> 24/16/12/10）
+        const int sides=s.depth==0 ? 24 : (s.depth==1 ? 16 : (s.depth==2 ? 12 : 10));
+        // 分段数随弯曲角度自适应：弯得越狠切得越细，Hermite 曲线越圆润
+        const float bend=std::acos(std::clamp(glm::dot(startAxis,finishAxis),-1.0f,1.0f));
+        const int spans=std::clamp(static_cast<int>(std::ceil((length[i]>0.60f ? 5.0f : 3.0f)*(1.0f+bend*2.0f))),3,10);
+        // 表皮起伏幅度：沿主链长度缓慢变化（每枝略不同），打破"水管"的规整感
+        const float wobbleAmp=(0.55f+0.45f*std::sin(chainAlong[i]*2.7f))*0.035f;
         const uint32_t base=static_cast<uint32_t>(mesh.vertices.size());
         for(int ring=0;ring<=spans;++ring) {
             const float t=static_cast<float>(ring)/spans,t2=t*t,t3=t2*t;
@@ -78,7 +87,10 @@ TreeGeometry buildBranchGeometry(const std::vector<Segment>& branches,float root
             ref=projectedRef(ref,axis);
             const glm::vec3 bin=glm::normalize(glm::cross(axis,ref));
             const float flare=parent<0 ? s.r0*rootFlare : 0.0f;
-            const float radius=s.r0*(1-t)+s.r1*t+flare*(1-t)*(1-t)*(1-t);
+            float radius=s.r0*(1-t)+s.r1*t+flare*(1-t)*(1-t)*(1-t);
+            // 表皮微起伏：沿主链长度连续的两个正弦叠加，接头处相位连续不裂开
+            const float pos=chainAlong[i]+t*length[i];
+            radius*=1.0f+wobbleAmp*(std::sin(pos*31.7f)+0.5f*std::sin(pos*67.3f));
             const float normalSlope=(ring==0 ? startSlope : (ring==spans ? finishSlope : slope[i]))-
                                     3*flare*(1-t)*(1-t)/glm::length(derivative);
             for(int j=0;j<=sides;++j) {

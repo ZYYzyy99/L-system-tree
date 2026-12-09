@@ -1,4 +1,4 @@
-﻿#pragma once
+#pragma once
 #include "LSystem.h"
 #include "Mesh.h"
 #include <glm/glm.hpp>
@@ -18,8 +18,10 @@ public:
 
     int branchCount() const { return (int)skel_.branches.size(); }
     int leafCount() const { return (int)skel_.leaves.size(); }
+    const std::vector<LeafSite>& leafSites() const { return skel_.leaves; }   // 落叶出生点采样用
     glm::vec3 center() const { return skel_.center(); }
     float radius() const { return skel_.radius(); }
+    float height() const { return skel_.boundsMax.y; }   // 树顶高度（风摆幅按高度衰减用）
     const std::string& grammar() const { return grammar_; }
 
 private:

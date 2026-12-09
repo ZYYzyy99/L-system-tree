@@ -1,4 +1,4 @@
-﻿#include "Tree.h"
+#include "Tree.h"
 #include <algorithm>
 #include "TreeGeometry.h"
 #include <cmath>
@@ -40,7 +40,7 @@ void Tree::rebuild(const LSystemParams& p) {
     grammar_ = lsys_.grammarText();
 
     const bool refined=p.improvedSkeleton && p.branchHierarchy && p.distributedLeaves && p.refinedMesh;
-    buildTrunk(skel_.branches, 8, refined, p.rootFlare);
+    buildTrunk(skel_.branches, 12, refined, p.rootFlare);   // 12 面圆柱：比原来 8 面更平滑
     buildLeaves(skel_.leaves, refined);
 }
 

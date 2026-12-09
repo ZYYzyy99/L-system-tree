@@ -1,4 +1,4 @@
-﻿#include "LSystem.h"
+#include "LSystem.h"
 
 #include <algorithm>
 #include <cmath>
@@ -161,7 +161,8 @@ Skeleton LSystem::interpret(const LSystemParams& p, const std::string& program) 
     Turtle t;
     const bool hierarchy = p.improvedSkeleton && p.branchHierarchy;
     t.length = p.improvedSkeleton ? p.firstBranchHeight : p.trunkLength;
-    const float baseRadius = p.trunkRadius * (hierarchy ? p.trunkStrength : 1.0f);
+    // 所有段半径都从 baseRadius 逐级推导，乘 trunkThickness 即可全局控制树干粗细
+    const float baseRadius = p.trunkRadius * (hierarchy ? p.trunkStrength : 1.0f) * p.trunkThickness;
     t.radius = baseRadius;
     bool firstSegment = true;
 

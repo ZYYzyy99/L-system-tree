@@ -17,6 +17,7 @@
 
 namespace {
 const glm::vec3 kSunDir = glm::normalize(glm::vec3(0.5f, 0.8f, 0.4f));
+const glm::vec3 kWindDir = glm::normalize(glm::vec3(1.0f, 0.0f, 0.35f));   // 风方向（水平）
 constexpr float kFogDensity = 0.006f;
 constexpr float kShadowBias = 0.0035f;
 constexpr int   kPCFRadius  = 2;
@@ -86,9 +87,10 @@ bool WindowsApp::init(const char* title, int width, int height, bool visible) {
     if (!depthShader_.loadFromFile(assetPath("shaders/depth.vert"), assetPath("shaders/depth.frag"), "depth")) return false;
     if (!depthLeafShader_.loadFromFile(assetPath("shaders/depth_leaf.vert"), assetPath("shaders/depth_leaf.frag"), "depth_leaf")) return false;
 
-    // 四季各一套树皮 / 叶子贴图
+    // 四季各一套树皮 / 树皮法线 / 叶子贴图
     for (int i = 0; i < 4; ++i) {
         if (!barkTex_[i].create2D(512, 512, toRGBA(proc::bark(512, i)), true, Texture::Wrap::Repeat)) return false;
+        if (!barkNormalTex_[i].create2D(512, 512, toRGBA(proc::barkNormal(512, i)), true, Texture::Wrap::Repeat)) return false;
         if (!leafTex_[i].create2D(256, 256, proc::leaf(256, i), true, Texture::Wrap::ClampToEdge)) return false;
     }
 
@@ -100,6 +102,7 @@ bool WindowsApp::init(const char* title, int width, int height, bool visible) {
     season_.speed = 0.0f;
     tree_.rebuild(params_);
     std::printf("[Tree] branches=%d leaves=%d\n", tree_.branchCount(), tree_.leafCount());
+    falling_.init(&tree_.leafSites());   // 落叶出生点：从树冠真实叶片位置采样
 
     resetComparisonView();
 
@@ -140,6 +143,7 @@ void WindowsApp::run() {
         const double now = glfwGetTime();
         const float dt = (float)(now - lastTime);
         lastTime = now;
+        windTime_ = (float)now;   // 风动画时间
 
         fps_ = (dt > 0.0f) ? fps_ * 0.9f + (1.0f / dt) * 0.1f : fps_;
 
@@ -147,12 +151,14 @@ void WindowsApp::run() {
         bool resetView = false;
         const bool dirty = ui_.draw(params_, season_, shadows_,
                                     showLeaves_, resetView, screenshot_,
-                                    tree_.branchCount(), tree_.leafCount(), fps_);
+                                    tree_.branchCount(), tree_.leafCount(), fps_,
+                                    windSpeed_, falling_.count());
         if (dirty) tree_.rebuild(params_);
         if (resetView) resetComparisonView();
 
         season_.update(dt);
         handleInput(dt);
+        falling_.update(dt, windTime_, windSpeed_, kWindDir, 0.0f);   // 落叶物理（量随风速，0 风不落）
         render();
         ui_.endFrame();
         if (screenshot_) {
@@ -178,6 +184,13 @@ bool WindowsApp::captureReview(const std::string& directory) {
     }
     fs::create_directories(folder);
     season_.setPhase(1.0f); season_.speed = 0.0f;
+    windTime_ = 3.7f;   // 固定风相位：--wind 对比可复现
+    fallSimTime_ = 3.7f;
+    falling_.reset((unsigned)(1234u + (unsigned)(windSpeed_ * 131.0f)));   // 同风速 -> 同一串落叶，可复现
+    for (int i = 0; i < 18 && windSpeed_ > 0.01f; ++i) {   // 预热：首张图即有落叶，又不全漂出视野
+        fallSimTime_ += 0.34f;
+        falling_.update(0.34f, fallSimTime_, windSpeed_, kWindDir, 0.0f);
+    }
     params_ = LSystemParams{};
     resetComparisonView();
     std::ofstream record(folder / "capture.json");
@@ -192,7 +205,10 @@ bool WindowsApp::captureReview(const std::string& directory) {
             glfwPollEvents(); ui_.beginFrame();
             bool view=false,screenshot=false;
             ui_.draw(params_,season_,shadows_,showLeaves_,view,screenshot,
-                     tree_.branchCount(),tree_.leafCount(),fps_);
+                     tree_.branchCount(),tree_.leafCount(),fps_,
+                     windSpeed_,falling_.count());
+            fallSimTime_ += 0.34f;              // 落叶固定推进（与风时间一致，可复现）
+            falling_.update(0.34f, fallSimTime_, windSpeed_, kWindDir, 0.0f);
             render(); ui_.endFrame();
             if(frame<2) glfwSwapBuffers(window_);
         }
@@ -264,6 +280,7 @@ void WindowsApp::applyLighting(const Shader& sh, const SeasonLook& look, const g
 
     sh.set("uFogColor", look.fogColor);
     sh.set("uFogDensity", kFogDensity);
+    sh.set("uExposure", 0.62f);  // 色调映射前的曝光，可整体提亮/压暗
 }
 
 void WindowsApp::shadowPass(const glm::mat4& lightMat, const SeasonLook& look, int indexA) {
@@ -278,11 +295,25 @@ void WindowsApp::shadowPass(const glm::mat4& lightMat, const SeasonLook& look, i
     depthShader_.use();
     depthShader_.set("uModel", glm::mat4(1.0f));
     depthShader_.set("uLightSpace", lightMat);
+    depthShader_.set("uWindDir", kWindDir);
+    depthShader_.set("uWindSpeed", windSpeed_);
+    depthShader_.set("uTime", windTime_);
+    depthShader_.set("uTreeHeight", tree_.height());
+
+    // 树冠半径 = 叶位离树干轴的最大距离（逐叶摇晃「内/外」分界基准）
+    float crownR = 0.0f;
+    for (const auto& s : tree_.leafSites())
+        crownR = std::max(crownR, glm::length(glm::vec2(s.position.x, s.position.z)));
     tree_.drawTrunk();
 
     glDisable(GL_CULL_FACE);
     depthLeafShader_.use();
     depthLeafShader_.set("uLightSpace", lightMat);
+    depthLeafShader_.set("uWindDir", kWindDir);
+    depthLeafShader_.set("uWindSpeed", windSpeed_);
+    depthLeafShader_.set("uTime", windTime_);
+    depthLeafShader_.set("uTreeHeight", tree_.height());
+    depthLeafShader_.set("uCrownRadius", crownR);
     depthLeafShader_.set("uTexture", 0);
     depthLeafShader_.set("uAlphaCutoff", 0.5f);
     depthLeafShader_.set("uLeafDensity", look.leafDensity);
@@ -325,6 +356,7 @@ void WindowsApp::render() {
     skyShader_.set("uViewProj", proj * glm::mat4(glm::mat3(view)));
     skyShader_.set("uSky", 0);
     skyShader_.set("uTint", look.skyTint);
+    skyShader_.set("uExposure", 1.0f);
     sky_.bindTexture(0);
     sky_.draw();
     glDepthMask(GL_TRUE);
@@ -333,10 +365,16 @@ void WindowsApp::render() {
 
     shadow_.bindTexture(2);
 
-    // 地面（单张草地贴图，A/B 指向同一张）
+    // 地面（单张草地贴图，A/B 指向同一张；不启用树皮法线贴图）
     meshShader_.use();
     applyLighting(meshShader_, look, lightMat);
     meshShader_.set("uModel", glm::mat4(1.0f));
+    meshShader_.set("uUseNormalMap", 0);
+    meshShader_.set("uWindDir", kWindDir);
+    meshShader_.set("uWindSpeed", windSpeed_);
+    meshShader_.set("uTime", windTime_);
+    meshShader_.set("uTreeHeight", tree_.height());
+    meshShader_.set("uWindEnabled", 0);   // 地面不受风
     meshShader_.set("uViewProj", vp);
     meshShader_.set("uBaseColor", look.groundTint);
     meshShader_.set("uTexA", 0);
@@ -347,12 +385,18 @@ void WindowsApp::render() {
     ground_.bindTexture(1);
     ground_.draw();
 
-    // 树干：两套树皮交叉淡入
+    // 树干：两套树皮交叉淡入，叠加切线空间法线贴图增强沟壑立体感
     barkTex_[iA].bind(0);
     barkTex_[iB].bind(1);
+    barkNormalTex_[iA].bind(3);
+    barkNormalTex_[iB].bind(4);
     meshShader_.set("uBaseColor", look.barkTint);
     meshShader_.set("uBlend", blend);
     meshShader_.set("uShininess", 32.0f);
+    meshShader_.set("uUseNormalMap", 1);
+    meshShader_.set("uNormalMapA", 3);
+    meshShader_.set("uNormalMapB", 4);
+    meshShader_.set("uWindEnabled", 1);   // 树干/树枝受风
     tree_.drawTrunk();
 
     // 叶子
@@ -367,12 +411,32 @@ void WindowsApp::render() {
     leafShader_.set("uAlphaCutoff", 0.5f);
     leafShader_.set("uLeafDensity", look.leafDensity);
     leafShader_.set("uAmbient", look.ambient * 1.7f);
+    leafShader_.set("uTransmission", 0.45f);   // 背光透射强度（次表面散射）
+    leafShader_.set("uColorJitter", 0.35f);    // 单叶色相抖动幅度
+    leafShader_.set("uWindDir", kWindDir);
+    leafShader_.set("uWindSpeed", windSpeed_);
+    leafShader_.set("uTime", windTime_);
+    leafShader_.set("uTreeHeight", tree_.height());
+    // 树冠半径（render 与 shadowPass 是两个函数，各算一份）
+    float crownR2 = 0.0f;
+    for (const auto& s : tree_.leafSites())
+        crownR2 = std::max(crownR2, glm::length(glm::vec2(s.position.x, s.position.z)));
+    leafShader_.set("uCrownRadius", crownR2);
     leafTex_[iA].bind(0);
     leafTex_[iB].bind(1);
 
     glDisable(GL_CULL_FACE);
     glEnable(GL_SAMPLE_ALPHA_TO_COVERAGE);
     tree_.drawLeaves();
+
+    // 落叶：复用 leafShader 的实例布局，挂 uFalling=1 走 billboard 分支；
+    // 坐标=CPU 物理结果，不受季节密度裁剪（uLeafDensity 置 1，vThreshold 恒 < 1）
+    leafShader_.set("uFalling", 1);
+    leafShader_.set("uLeafDensity", 1.0f);
+    falling_.draw();
+    leafShader_.set("uFalling", 0);
+    leafShader_.set("uLeafDensity", look.leafDensity);
+
     glDisable(GL_SAMPLE_ALPHA_TO_COVERAGE);
     glEnable(GL_CULL_FACE);
 }
