@@ -226,14 +226,19 @@ albedo *= mix(vec3(1.0), jitterTint, uColorJitter);
     （`dFdx/dFdy` 求坡度），让泥土有真实微起伏；圈外或 `uSoilBump=0` 自动退回平坦法线。
 - uniform：`uTreePos`、`uSoilRadius`（默认 **2.0 m**，小范围土盘）、`uSoilColor{0.34,0.26,0.18}`（明亮裸土棕）、`uSoilFeather`、`uSoilBump`。
   - **纯棕色 + 无黑色条纹**：土色只带 ±5% 微纹理（`0.95 + 0.10·nFine`）；颗粒法线倾角钳制
-    `z ≥ 0.60`；并且**土壤圈内豁免接收树影**（`shadow = mix(shadow, 1.0, soilMask)`）——
-    树干/树枝投影不再在土壤上留下黑色条纹，土盘始终是干净的棕色。
+    `z ≥ 0.60`；并且**土壤圈内豁免接收树影**——豁免与土壤边缘渐变（feather）解耦，
+    独立用极窄过渡：`shadeExempt = 1 - smoothstep(radius, radius+0.05, |xz-树根|)`，
+    圈内 100% 无影（纯棕不受干扰）、圈外 0.05m 内瞬间回到真实树影。
+    避免早期「豁免随 feather 在 1.3~2.0m 渐入」造成的**与土壤层同心的灰色条带圆**。
 - 可复现验证：capture 同相机截帧，v4 树根特写棕色区平均亮度 139、**无任何 <62 的暗像素**
   （最暗 69.7，黑色条纹与黑斑均消除），亮度标准差约 21（仅光源方位与颗粒微起伏）；
   远景帧树根处呈现一小圈土棕（约 170px 半径），整体协调；
+  窄过渡版验证：土壤圈内暗像素占比 **0.22%~1.98%**（完全干净），圈外树影在 2m 边界外
+  即刻出现，无同心灰色条带圆。
   历史对比图：[树根特写 4m 版 before/after/差异](Demo/realism-snapshots/soil/v4-root-detail-soil-compare.png)、
   [黑斑修复三连图](Demo/realism-snapshots/soil/v4-root-detail-soil-fix-compare.png)、
-  [2m 版效果（特写+远景）](Demo/realism-snapshots/soil/v4-soil-2m-view.png)。
+  [2m 版效果（特写+远景）](Demo/realism-snapshots/soil/v4-soil-2m-view.png)、
+  [窄过渡版（特写+远景，黄圈=豁免圆）](Demo/realism-snapshots/soil/v4-soil-narrow-transition.png)。
 
 ## 4. 构建与运行
 
