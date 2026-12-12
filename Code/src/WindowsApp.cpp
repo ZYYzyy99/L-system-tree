@@ -160,7 +160,7 @@ void WindowsApp::run() {
 
         season_.update(dt);
         handleInput(dt);
-        falling_.update(dt, windTime_, windSpeed_, kWindDir, 0.0f);   // 落叶物理（量随风速，0 风不落）
+        falling_.update(dt, windTime_, windSpeed_, kWindDir, 0.0f, 1.0f - winterWeight());   // 落叶物理（量随风速×季节倍率，冬季 0 不落；0 风不落）
 
         // 降雪：强度跟随"冬季权重"，其它季节自动为 0
         snowIntensity_ = winterWeight();
@@ -196,7 +196,7 @@ bool WindowsApp::captureReview(const std::string& directory) {
     falling_.reset((unsigned)(1234u + (unsigned)(windSpeed_ * 131.0f)));   // 同风速 -> 同一串落叶，可复现
     for (int i = 0; i < 18 && windSpeed_ > 0.01f; ++i) {   // 预热：首张图即有落叶，又不全漂出视野
         fallSimTime_ += 0.34f;
-        falling_.update(0.34f, fallSimTime_, windSpeed_, kWindDir, 0.0f);
+        falling_.update(0.34f, fallSimTime_, windSpeed_, kWindDir, 0.0f, 1.0f - winterWeight());
     }
     params_ = LSystemParams{};
     resetComparisonView();
@@ -215,7 +215,7 @@ bool WindowsApp::captureReview(const std::string& directory) {
                      tree_.branchCount(),tree_.leafCount(),fps_,
                      windSpeed_,falling_.count());
             fallSimTime_ += 0.34f;              // 落叶固定推进（与风时间一致，可复现）
-            falling_.update(0.34f, fallSimTime_, windSpeed_, kWindDir, 0.0f);
+            falling_.update(0.34f, fallSimTime_, windSpeed_, kWindDir, 0.0f, 1.0f - winterWeight());
             render(); ui_.endFrame();
             if(frame<2) glfwSwapBuffers(window_);
         }

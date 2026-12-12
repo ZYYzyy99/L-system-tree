@@ -83,10 +83,10 @@ void FallingLeaves::reset(unsigned seed) {
     inst_.clear();
 }
 
-// 生成：落叶量与风速成正比；出生点从树冠真实叶位随机采样
-void FallingLeaves::spawn(float dt, float simTime, float windSpeed, const glm::vec3& windDir) {
-    if (!canopy_ || canopy_->empty() || windSpeed <= 0.01f) return;
-    spawnAcc_ += kSpawnRate * windSpeed * dt;
+// 生成：落叶量与风速成正比（再乘 leafFactor 季节倍率）；出生点从树冠真实叶位随机采样
+void FallingLeaves::spawn(float dt, float simTime, float windSpeed, const glm::vec3& windDir, float leafFactor) {
+    if (!canopy_ || canopy_->empty() || windSpeed <= 0.01f || leafFactor <= 0.01f) return;
+    spawnAcc_ += kSpawnRate * windSpeed * leafFactor * dt;
     while (spawnAcc_ >= 1.0f && active_ < (int)kMaxLeaves) {
         spawnAcc_ -= 1.0f;
         FallingLeaf& l = leaves_[next_];
@@ -129,9 +129,9 @@ void FallingLeaves::uploadInstances() {
 }
 
 void FallingLeaves::update(float dt, float simTime, float windSpeed,
-                           const glm::vec3& windDir, float groundY) {
+                           const glm::vec3& windDir, float groundY, float leafFactor) {
     if (!valid()) return;
-    spawn(dt, simTime, windSpeed, windDir);
+    spawn(dt, simTime, windSpeed, windDir, leafFactor);
 
     const glm::vec3 perp = glm::normalize(glm::cross(glm::vec3(0.0f, 1.0f, 0.0f), windDir));
     for (auto& l : leaves_) {
