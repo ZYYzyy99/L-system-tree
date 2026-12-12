@@ -1,6 +1,7 @@
 #include "TreeGeometry.h"
 #include <algorithm>
 #include <cmath>
+#include <random>
 
 namespace {
 constexpr float pi=3.14159265358979323846f;
@@ -38,9 +39,85 @@ void addJoint(TreeGeometry& mesh,const glm::vec3& center,float radius,
         mesh.indices.insert(mesh.indices.end(),{a,a+1,b,a+1,b+1,b});
     }
 }
+
+// 以地面为基准生成半椭圆截面。两侧和末端埋入土中，根脊从主干向外逐渐降低。
+struct Root {
+    glm::vec3 start, direction;
+    float length, width, height, bend, phase;
+
+    glm::vec3 side() const { return glm::vec3(-direction.z, 0, direction.x); }
+
+    glm::vec3 center(float t) const {
+        float offset = bend*t*(std::sin(5.0f*t+phase) + 0.32f*std::sin(11.0f*t+phase));
+        return start + direction*(length*t) + side()*offset;
+    }
+};
+
+void addRoot(TreeGeometry& mesh, const Root& root, bool lateral) {
+    const int steps = lateral ? 12 : 24;
+    constexpr int sides = 12;
+    const uint32_t base = static_cast<uint32_t>(mesh.vertices.size());
+    const glm::vec3 up(0,1,0);
+    for (int i=0; i<=steps; ++i) {
+        float t = float(i)/steps;
+        float taper = std::pow(1.0f-t, 1.35f);
+        float width = root.width*(0.12f+0.88f*taper);
+        float ridge = root.height*(lateral ? taper : std::exp(-5.8f*t));
+        ridge += root.width*(0.29f + 0.15f*std::sin(13*t+root.phase))*taper;
+        float depth = root.width*(0.09f+0.20f*glm::smoothstep(0.46f,0.96f,t));
+        for (int j=0; j<=sides; ++j) {
+            float u = float(j)/sides;
+            float angle = pi*(u-0.5f);
+            glm::vec3 pos = root.center(t) + root.side()*(width*std::sin(angle))
+                          + up*((ridge+0.09f*root.width)*std::cos(angle)-depth);
+            mesh.vertices.push_back({pos, up, {u*root.width*2.2f, -root.length*t}});
+        }
+    }
+    // 按实际曲面求法线，使转弯和收尖处的明暗随根脊变化。
+    constexpr int row = sides+1;
+    for (int i=0; i<=steps; ++i) {
+        for (int j=0; j<=sides; ++j) {
+            const uint32_t a = base+i*row+j;
+            auto& v = mesh.vertices;
+            glm::vec3 along = v[i<steps ? a+row : a].position - v[i ? a-row : a].position;
+            glm::vec3 across = v[j<sides ? a+1 : a].position - v[j ? a-1 : a].position;
+            v[a].normal = glm::normalize(glm::cross(across,along));
+            if (i<steps && j<sides) {
+                const uint32_t b = a+row;
+                mesh.indices.insert(mesh.indices.end(), {a,a+1,b,a+1,b+1,b});
+            }
+        }
+    }
+}
+
+void addRoots(TreeGeometry& mesh, const Segment& trunk, unsigned seed) {
+    std::mt19937 rng(seed ^ 0x86ba137u);
+    auto random = [&]() { return std::generate_canonical<float,24>(rng); };
+    const float radius = trunk.r0;
+    const float rotation = random()*2*pi;
+    const int count = 6 + int(random()*3);
+    for (int i=0; i<count; ++i) {
+        const float angle = rotation + 2*pi*(i+0.52f*random())/count;
+        const glm::vec3 dir(std::cos(angle),0,std::sin(angle));
+        const float length = radius*(4.2f+3.5f*random());
+        const float width = radius*(0.52f+0.28f*random());
+        const float height = std::min(radius*(2.7f+1.2f*random()), 0.88f*glm::length(trunk.b-trunk.a));
+        Root root{trunk.a+dir*(0.35f*radius), dir, length, width, height,
+                  length*(0.09f+0.09f*random()), 2*pi*random()};
+        addRoot(mesh,root,false);
+        if (random()<0.78f) {
+            float t = 0.26f + 0.12f*random();
+            float sign = random()<0.5f ? -1.0f : 1.0f;
+            glm::vec3 fork = glm::normalize(dir + sign*(0.52f+0.66f*random())*root.side());
+            Root child{root.center(t),fork,length*(0.32f+0.25f*random()),width*0.31f,
+                       width*0.24f,length*0.057f,2*pi*random()};
+            addRoot(mesh,child,true);
+        }
+    }
+}
 } // namespace
 
-TreeGeometry buildBranchGeometry(const std::vector<Segment>& branches,float rootFlare) {
+TreeGeometry buildBranchGeometry(const std::vector<Segment>& branches,float rootFlare,unsigned seed) {
     TreeGeometry mesh;
     const size_t count=branches.size();
     std::vector<std::vector<int>> children(count);
@@ -122,6 +199,7 @@ TreeGeometry buildBranchGeometry(const std::vector<Segment>& branches,float root
         }
         if(children[i].size()>1) addJoint(mesh,s.b,s.r1*1.001f,endAxis[i],endRef[i],s.v1);
     }
+    if (!branches.empty()) addRoots(mesh,branches.front(),seed);
     return mesh;
 }
 

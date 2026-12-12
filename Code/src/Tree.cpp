@@ -40,16 +40,16 @@ void Tree::rebuild(const LSystemParams& p) {
     grammar_ = lsys_.grammarText();
 
     const bool refined=p.improvedSkeleton && p.branchHierarchy && p.distributedLeaves && p.refinedMesh;
-    buildTrunk(skel_.branches, 12, refined, p.rootFlare);   // 12 面圆柱：比原来 8 面更平滑
+    buildTrunk(skel_.branches, 12, refined, p.rootFlare, p.seed);   // 12 面圆柱：比原来 8 面更平滑
     buildLeaves(skel_.leaves, refined);
 }
 
 // ---------------------------------------------------------------------------
 //  每段枝干生成一个圆柱管，全部合并到一个 Mesh
 // ---------------------------------------------------------------------------
-void Tree::buildTrunk(const std::vector<Segment>& segs, int sides, bool refined, float rootFlare) {
+void Tree::buildTrunk(const std::vector<Segment>& segs, int sides, bool refined, float rootFlare, unsigned seed) {
     if(refined) {
-        const auto mesh=buildBranchGeometry(segs,rootFlare);
+        const auto mesh=buildBranchGeometry(segs,rootFlare,seed);
         trunkMesh_.upload(mesh.vertices,mesh.indices);
         return;
     }
@@ -154,5 +154,3 @@ void Tree::buildLeaves(const std::vector<LeafSite>& leaves, bool refined) {
 
 void Tree::drawTrunk() const  { trunkMesh_.draw(); }
 void Tree::drawLeaves() const { leafMesh_.drawInstanced(leafCount()); }
-
-

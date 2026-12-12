@@ -304,8 +304,8 @@ bool WindowsApp::captureReview(const std::string& directory) {
     }
     params_=LSystemParams{};
     showLeaves_=false;
-    camera_.target=glm::vec3(0,params_.firstBranchHeight*1.15f,0);
-    camera_.distance=3.4f; camera_.pitchDeg=8.0f;
+    camera_.target=glm::vec3(0,0.32f,0);
+    camera_.distance=3.4f; camera_.pitchDeg=26.0f;
     for(int stage : {3,4}) {
         params_.setGenerationStage(stage);
         tree_.rebuild(params_);
@@ -466,6 +466,9 @@ void WindowsApp::render() {
     meshShader_.set("uShininess", 8.0f);
     meshShader_.set("uSnowAmount", snowCover);                 // 地面积雪
     meshShader_.set("uSnowColor", glm::vec3(0.88f, 0.92f, 0.98f));
+    const float rootRadius = params_.generationStage() == 4
+        ? params_.trunkRadius * params_.trunkStrength * params_.trunkThickness : 0.0f;
+    meshShader_.set("uRootRadius", rootRadius);
     meshShader_.set("uDirtAmount", dirtCover);                 // 秋季裸土
     meshShader_.set("uDirtColor", glm::vec3(0.18f, 0.14f, 0.11f));
     ground_.bindTexture(0);
