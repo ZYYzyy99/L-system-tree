@@ -405,7 +405,7 @@ void WindowsApp::render() {
     meshShader_.set("uDirtColor", glm::vec3(0.18f, 0.14f, 0.11f));
     meshShader_.set("uTreePos", glm::vec3(0.0f));                 // 树根位于原点
     meshShader_.set("uSoilRadius", soilRadius_);                  // 树根土壤圈
-    meshShader_.set("uSoilColor", glm::vec3(0.16f, 0.12f, 0.09f));
+    meshShader_.set("uSoilColor", glm::vec3(0.34f, 0.26f, 0.18f));   // 明亮裸土棕（避免暗成黑斑）
     meshShader_.set("uSoilFeather", soilFeather_);
     meshShader_.set("uSoilBump", soilBump_);
     ground_.bindTexture(0);

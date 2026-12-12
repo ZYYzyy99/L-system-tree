@@ -141,6 +141,8 @@ vec3 appliedNormal(vec3 N) {
     float g3 = vnoise(wp * 13.0 + 5.3);
     float h  = (g1 * 0.55 + g2 * 0.30 + g3 * 0.15) * uSoilBump;
     vec3 n = normalize(vec3(-dFdx(h), -dFdy(h), 1.0));
+    n.z = max(n.z, 0.60);              // 限制倾角：颗粒只做柔和明暗，背光面不整块变黑
+    n = normalize(n);
     return dot(n, N) < 0.0 ? N : n;
 }
 
@@ -158,7 +160,7 @@ void main() {
     float soilMask = (uSoilRadius > 0.001)
         ? 1.0 - smoothstep(uSoilRadius * (1.0 - uSoilFeather), uSoilRadius, dRoot)
         : 0.0;
-    vec3 soil = uSoilColor * (0.80 + 0.35 * nFine);
+    vec3 soil = uSoilColor * (0.90 + 0.25 * nFine);   // 下限 0.90，避免深色碎斑变黑
     albedo = mix(albedo, soil, soilMask);
 
     // ② 地表季节覆盖：让裸土/积雪一片片长出来，交界处自然交错
