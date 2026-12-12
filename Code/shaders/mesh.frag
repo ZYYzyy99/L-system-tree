@@ -144,9 +144,16 @@ void main() {
     float soilMask = (uSoilRadius > 0.001)
         ? 1.0 - smoothstep(uSoilRadius * (1.0 - uSoilFeather), uSoilRadius, dRoot)
         : 0.0;
-    // 纯棕色：只在 ~3cm 尺度留 ±1.5% 颗粒（肉眼是土质感的微噪点），
-    // 不再用 1m 尺度的高低起伏，避免土面出现迷彩状/棱角状花纹
-    vec3 soil = uSoilColor * (0.985 + 0.03 * vnoise(wp * 34.0 + 7.1));
+    // 真实土壤：均匀棕底 + ~0.3~0.4m 尺度的深浅色块（有深棕有浅棕）。
+    // 深块偏暗红棕、浅块偏亮沙色，始终 R>G>B 保持棕色域，不混入绿/灰；
+    // ~3cm 细颗粒保留（土质感的微噪点），低频块只做平滑明暗、不成棱角
+    float patchN  = fbm2(wp * 2.6 + 5.9) / 0.875;   // 主块（0~1，多八度平滑）
+    float patch2  = vnoise(wp * 7.9 + 33.7);        // 次块（更小更密的斑）
+    float patch   = clamp(mix(patchN, patch2, 0.30), 0.0, 1.0);
+    patch = smoothstep(0.15, 0.85, patch);          // 拉开明暗：深块更明显、浅块更亮
+    vec3  soilTint = mix(vec3(0.80, 0.72, 0.60),    // 深棕：更暗、更红
+                         vec3(1.15, 1.10, 1.02), patch);  // 浅棕：更亮、偏沙
+    vec3 soil = uSoilColor * soilTint * (0.985 + 0.03 * vnoise(wp * 34.0 + 7.1));
     albedo = mix(albedo, soil, soilMask);
 
     // ② 地表季节覆盖：让裸土/积雪一片片长出来，交界处自然交错
