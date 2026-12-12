@@ -17,7 +17,7 @@
 | 着色 | 光照 / 阴影 / 法线 / 色调映射 | `Code/shaders/*.frag` |
 | 风 | GPU 顶点风场（枝干摇摆 + 每片叶子独立摇晃，滑块控制风速） | `Code/shaders/*.vert`, `WindowsApp.cpp` |
 | 落叶 | CPU 粒子物理（量随风速，重力+阻力+风场，billboard 渲染） | `Code/include/FallingLeaves.h`, `Code/src/FallingLeaves.cpp` |
-| 土壤 | 树根附近的裸土圈（GPU 着色，滑块控制半径/过渡/颗粒感） | `Code/shaders/mesh.frag` |
+| 土壤 | 树根附近的裸土圈（GPU 着色，滑块控制半径/过渡） | `Code/shaders/mesh.frag` |
 | 组装 | 窗口、帧循环、四季、绘制调度 | `Code/src/WindowsApp.cpp`, `Code/include/WindowsApp.h` |
 
 本次四条改造分别落在 **着色**（① tone mapping）、**贴图**（② 写实纹理）、
@@ -144,8 +144,7 @@ albedo *= mix(vec3(1.0), jitterTint, uColorJitter);
 | `bake 尺寸 512` | 树皮/法线贴图分辨率 | `WindowsApp::init()` |
 | `kSpawnRate = 2.5` | 每秒落叶数 = kSpawnRate × 风速（量随风速增大） | `FallingLeaves.cpp` 常量 |
 | `soilRadius = 2.0` | 树根土壤圈半径（米，0 = 关闭） | `WindowsApp.h` 默认 + `DebugUI.cpp` Ground 面板 |
-| `soilFeather = 0.35` | 土壤圈边缘软过渡宽度（0~1） | 同上 |
-| `soilBump = 0.45` | 土壤颗粒感法线强度（0 = 平坦） | 同上 |
+| `soilFeather = 0.12` | 土壤圈边缘软过渡宽度（0~1，默认窄边） | 同上 |
 
 ---
 
@@ -213,32 +212,41 @@ albedo *= mix(vec3(1.0), jitterTint, uColorJitter);
 
 ## 3.8 树根土壤圈（新增）
 
-- 面板 Ground → **Soil radius / Soil feather / Soil bump** 三个滑块：
-  树根附近的地面呈现一片有颗粒质感的**裸土**，中心全土、外缘向草地软过渡；
+- 面板 Ground → **Soil radius / Soil feather** 两个滑块：
+  树根附近的地面呈现一片**干净均匀的裸土**，中心全土、外缘窄边向草地软过渡；
   拖动即时生效、不重建树（全部在 GPU 片元着色器完成）。
 - 原理（`Code/shaders/mesh.frag`）：
   - 树根画在原点（`uTreePos=(0,0,0)`），以它为圆心按距离平滑掏土：
     `soilMask = 1 - smoothstep(radius·(1-feather), radius, |xz-树根|)`——
     `soilRadius` 定圆大小、`soilFeather` 定边缘过渡宽度；
-  - 土色用高频碎斑噪声扰动（每块土粒明暗不一，不单调），秋季裸土、冬季积雪仍在最上层覆盖，四季统一；
-  - **颗粒感**：`appliedNormal()` 新增地面分支——土壤圈内用 3 层世界坐标噪声叠加
-    （`vnoise` 频率 3.0 / 7.5 / 13.0 加权 0.55/0.30/0.15）× `uSoilBump` 做屏幕导数法线
-    （`dFdx/dFdy` 求坡度），让泥土有真实微起伏；圈外或 `uSoilBump=0` 自动退回平坦法线。
-- uniform：`uTreePos`、`uSoilRadius`（默认 **2.0 m**，小范围土盘）、`uSoilColor{0.34,0.26,0.18}`（明亮裸土棕）、`uSoilFeather`、`uSoilBump`。
-  - **纯棕色 + 无黑色条纹**：土色只带 ±5% 微纹理（`0.95 + 0.10·nFine`）；颗粒法线倾角钳制
-    `z ≥ 0.60`；并且**土壤圈内豁免接收树影**——豁免与土壤边缘渐变（feather）解耦，
+  - **花纹修复（本版本）**：早期版本在圈内叠加了两层「质感」——1m 尺度的 ±5% 土色调制，
+    以及 `appliedNormal()` 里用 3 层低频世界噪声（频率 3.0/7.5/13.0）×`uSoilBump` 做屏幕空间导数法线。
+    屏幕空间导数对低频高度场只按 2×2 像素取常值，会形成**棱角分明的灰/橄榄色斑块与灰色条带**
+    （与用户截图里的「浅灰色斑块」一致）。现在：**移除地面屏幕空间浮雕**（`appliedNormal()` 只服务树皮法线贴图）、
+    土色改为**均匀棕**只留 ~3cm 尺度 ±1.5% 颗粒（`vnoise(wp*34)`，是土质感的微噪点、不成片），
+    默认 `soilFeather` 0.35→**0.12**（边缘过渡缩到约 0.24m 窄带，避免大范围把草地绿混进土面），
+    并对土壤圈内**关掉镜面高光**（`spec *= 1-soilMask`：土不反光，不出现浅灰亮斑）。
+- uniform：`uTreePos`、`uSoilRadius`（默认 **2.0 m**，小范围土盘）、`uSoilColor{0.34,0.26,0.18}`（明亮裸土棕）、`uSoilFeather`（默认 **0.12**）。
+  - **纯棕色 + 无黑色条纹**：土色不做 1m 尺度调制，只留细颗粒；并且**土壤圈内豁免接收树影**——豁免与土壤边缘渐变（feather）解耦，
     独立用极窄过渡：`shadeExempt = 1 - smoothstep(radius, radius+0.05, |xz-树根|)`，
     圈内 100% 无影（纯棕不受干扰）、圈外 0.05m 内瞬间回到真实树影。
     避免早期「豁免随 feather 在 1.3~2.0m 渐入」造成的**与土壤层同心的灰色条带圆**。
 - 可复现验证：capture 同相机截帧，v4 树根特写棕色区平均亮度 139、**无任何 <62 的暗像素**
-  （最暗 69.7，黑色条纹与黑斑均消除），亮度标准差约 21（仅光源方位与颗粒微起伏）；
+  （最暗 69.7，黑色条纹与黑斑均消除）；
   远景帧树根处呈现一小圈土棕（约 170px 半径），整体协调；
   窄过渡版验证：土壤圈内暗像素占比 **0.22%~1.98%**（完全干净），圈外树影在 2m 边界外
   即刻出现，无同心灰色条带圆。
+  花纹修复验证（同相机 v4 树根特写，圈内像素、排除树干与圈外草地）：空间标准差
+  **luma_std 17.35 → 2.29（降为 1/7.6）**、量化色 **110 → 25 种**、每通道标准差降到 ~2，
+  土面由「卡其底+橄榄/灰斑」变为单一均匀棕；对照图
+  [before/after/差异三连](Demo/realism-snapshots/soil/v4-soil-clean-compare.png)。
+  A/B 归因（只把低频屏幕空间浮雕临时加回、其余保持修复后状态）：圈内 luma_std 立刻回到
+  **16.90**（≈修复前 17.35），且明暗块呈棱角分明的迷彩状——确认花纹就是该浮雕造成的，与土色/过渡无关。
   历史对比图：[树根特写 4m 版 before/after/差异](Demo/realism-snapshots/soil/v4-root-detail-soil-compare.png)、
   [黑斑修复三连图](Demo/realism-snapshots/soil/v4-root-detail-soil-fix-compare.png)、
   [2m 版效果（特写+远景）](Demo/realism-snapshots/soil/v4-soil-2m-view.png)、
-  [窄过渡版（特写+远景，黄圈=豁免圆）](Demo/realism-snapshots/soil/v4-soil-narrow-transition.png)。
+  [窄过渡版（特写+远景，黄圈=豁免圆）](Demo/realism-snapshots/soil/v4-soil-narrow-transition.png)、
+  [无花纹前后对比（before/after/差异）](Demo/realism-snapshots/soil/v4-soil-clean-compare.png)。
 
 ## 4. 构建与运行
 
