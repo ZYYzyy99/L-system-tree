@@ -213,8 +213,8 @@ albedo *= mix(vec3(1.0), jitterTint, uColorJitter);
 ## 3.8 树根土壤圈（新增）
 
 - 面板 Ground → **Soil radius / Soil feather** 两个滑块：
-  树根附近的地面呈现一片**干净均匀的裸土**，中心全土、外缘窄边向草地软过渡；
-  拖动即时生效、不重建树（全部在 GPU 片元着色器完成）。
+  树根附近的地面呈现一片**干净裸土**（带深棕/浅棕色块，模仿真实土壤），
+  中心全土、外缘窄边向草地软过渡；拖动即时生效、不重建树（全部在 GPU 片元着色器完成）。
 - 原理（`Code/shaders/mesh.frag`）：
   - 树根画在原点（`uTreePos=(0,0,0)`），以它为圆心按距离平滑掏土：
     `soilMask = 1 - smoothstep(radius·(1-feather), radius, |xz-树根|)`——
@@ -226,6 +226,10 @@ albedo *= mix(vec3(1.0), jitterTint, uColorJitter);
     土色改为**均匀棕**只留 ~3cm 尺度 ±1.5% 颗粒（`vnoise(wp*34)`，是土质感的微噪点、不成片），
     默认 `soilFeather` 0.35→**0.12**（边缘过渡缩到约 0.24m 窄带，避免大范围把草地绿混进土面），
     并对土壤圈内**关掉镜面高光**（`spec *= 1-soilMask`：土不反光，不出现浅灰亮斑）。
+  - **深浅色块（模仿真实土壤）**：在干净的棕底上叠加 ~0.3~0.4m 尺度的低频平滑噪声色块
+    （`fbm2(wp*2.6)/0.875` 主块 + `vnoise(wp*7.9)` 次块，`smoothstep` 拉开明暗），
+    深块乘 `(0.80,0.72,0.60)` 偏暗红棕、浅块乘 `(1.15,1.10,1.02)` 偏亮沙色；
+    色块只改变明暗和微偏色、始终 R>G>B 保持棕色域，不产生绿/灰斑；3cm 细颗粒保留。
 - uniform：`uTreePos`、`uSoilRadius`（默认 **2.0 m**，小范围土盘）、`uSoilColor{0.34,0.26,0.18}`（明亮裸土棕）、`uSoilFeather`（默认 **0.12**）。
   - **纯棕色 + 无黑色条纹**：土色不做 1m 尺度调制，只留细颗粒；并且**土壤圈内豁免接收树影**——豁免与土壤边缘渐变（feather）解耦，
     独立用极窄过渡：`shadeExempt = 1 - smoothstep(radius, radius+0.05, |xz-树根|)`，
@@ -240,6 +244,10 @@ albedo *= mix(vec3(1.0), jitterTint, uColorJitter);
   **luma_std 17.35 → 2.29（降为 1/7.6）**、量化色 **110 → 25 种**、每通道标准差降到 ~2，
   土面由「卡其底+橄榄/灰斑」变为单一均匀棕；对照图
   [before/after/差异三连](Demo/realism-snapshots/soil/v4-soil-clean-compare.png)。
+  深浅色块验证（同相机、同像素掩码）：luma_std **2.29 → 6.71**、量化色 **25 → 58 种**，
+  深棕块约占 **34.7%**、浅棕块 **34.3%**（亮暗相当、分布自然），灰像素与绿偏色均为 **0%**，
+  仍是纯净棕色调；对照图
+  [均匀棕 vs 深浅色块 before/after/差异](Demo/realism-snapshots/soil/v4-soil-patches-compare.png)。
   A/B 归因（只把低频屏幕空间浮雕临时加回、其余保持修复后状态）：圈内 luma_std 立刻回到
   **16.90**（≈修复前 17.35），且明暗块呈棱角分明的迷彩状——确认花纹就是该浮雕造成的，与土色/过渡无关。
   历史对比图：[树根特写 4m 版 before/after/差异](Demo/realism-snapshots/soil/v4-root-detail-soil-compare.png)、
