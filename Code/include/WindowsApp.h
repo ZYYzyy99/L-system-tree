@@ -88,6 +88,7 @@ private:
     Snow      snow_;
     float     snowIntensity_ = 0.0f;
     float     winterWeight() const;
+    float     summerWeight() const;   // 夏季草色更鲜绿
     float     autumnWeight() const;
     void      buildGrass();   // (re)生成土壤圈草：密度/高度/半径/树种子变化时重建
     void      drawSnow(const glm::mat4& viewProj, const glm::mat4& view);

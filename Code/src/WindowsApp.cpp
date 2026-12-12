@@ -365,6 +365,7 @@ void WindowsApp::render() {
     const float autumn    = autumnWeight();
     const float dirtBase  = (autumn > winter * 0.85f) ? autumn : winter * 0.85f;
     const float dirtCover = glm::smoothstep(0.00f, 0.55f, dirtBase);
+    const float summer     = summerWeight();   // 1=纯夏季：草色更鲜绿
 
     const float aspect = (float)fbW / (float)fbH;
     const glm::mat4 proj = camera_.projection(aspect);
@@ -437,7 +438,10 @@ void WindowsApp::render() {
         grassShader_.set("uTime", windTime_);
         const glm::vec3 grassGreen(0.34f, 0.52f, 0.22f);      // 夏季鲜绿
         const glm::vec3 grassDry(0.38f, 0.33f, 0.17f);        // 秋季枯黄
-        grassShader_.set("uGrassColor", glm::mix(grassGreen, grassDry, dirtCover) * look.groundTint);
+        const glm::vec3 grassSummerBoost(0.92f, 1.12f, 0.86f); // 夏季鲜绿增强：提 G、收敛 R/B
+    grassShader_.set("uGrassColor",
+                     glm::mix(grassGreen, grassDry, dirtCover) * look.groundTint *
+                     glm::mix(glm::vec3(1.0f), grassSummerBoost, summer));
         glDisable(GL_CULL_FACE);      // 薄草片双面渲染（背面不剔除）
         grass_.drawInstanced();
         glEnable(GL_CULL_FACE);
@@ -509,6 +513,16 @@ float WindowsApp::winterWeight() const {
     const float b = season_.blend();
     if (iA == 3) return 1.0f - b;   // 冬 -> 春
     if (iB == 3) return b;          // 秋 -> 冬
+    return 0.0f;
+}
+
+// 夏季权重：0=非夏季，1=纯夏季（用于草色更鲜绿）
+float WindowsApp::summerWeight() const {
+    const int iA = season_.indexA();
+    const int iB = season_.indexB();
+    const float b = season_.blend();
+    if (iA == 1) return 1.0f - b;   // 夏 -> 秋
+    if (iB == 1) return b;          // 春 -> 夏
     return 0.0f;
 }
 
