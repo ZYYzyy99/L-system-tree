@@ -224,11 +224,16 @@ albedo *= mix(vec3(1.0), jitterTint, uColorJitter);
   - **颗粒感**：`appliedNormal()` 新增地面分支——土壤圈内用 3 层世界坐标噪声叠加
     （`vnoise` 频率 3.0 / 7.5 / 13.0 加权 0.55/0.30/0.15）× `uSoilBump` 做屏幕导数法线
     （`dFdx/dFdy` 求坡度），让泥土有真实微起伏；圈外或 `uSoilBump=0` 自动退回平坦法线。
-- uniform：`uTreePos`、`uSoilRadius`、`uSoilColor{0.16,0.12,0.09}`、`uSoilFeather`、`uSoilBump`。
+- uniform：`uTreePos`、`uSoilRadius`、`uSoilColor{0.34,0.26,0.18}`（明亮裸土棕）、`uSoilFeather`、`uSoilBump`。
+  - **防黑斑**：土色经过两次提亮保护——颜色本身为亮棕（线性 0.34,0.26,0.18），碎斑调制下限 0.90
+    （`0.90 + 0.25·nFine`），颗粒法线倾角钳制 `z ≥ 0.60`（背光面只柔和变暗、不整块变黑）。
 - 可复现验证：capture 同相机 before/after（`_cap_soil_before` vs `_cap_soil_after`），
   v4 树根特写帧 **meanΔ=18.1、43.5% 像素明显变化**（土壤圈强烈可见）；
   远景帧约 8.5% 微变（不影响整体场景）；对比图见
   [树根特写 before/after/差异](Demo/realism-snapshots/soil/v4-root-detail-soil-compare.png)。
+  **黑斑修复后**：土壤圈内 luma<62 暗像素从 13.7% 降到 **0.00%**、最暗像素 44.7→67.3
+  （中心区整体变亮、无黑色斑点），修复前后对比见
+  [修复前后三连图](Demo/realism-snapshots/soil/v4-root-detail-soil-fix-compare.png)。
 
 ## 4. 构建与运行
 
