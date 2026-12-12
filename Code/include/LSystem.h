@@ -8,6 +8,7 @@
 //  可调参数
 // ---------------------------------------------------------------------------
 struct LSystemParams {
+    bool     sakura = false;
     int      iterations  = 6;      // 迭代次数（3^n 增长，别超过 9）
     float    angleDeg    = 25.0f;  // 分叉角
     float    lengthScale = 0.75f;  // 每画一段，长度乘它
@@ -68,6 +69,7 @@ struct Segment {
 //  一片叶子
 // ---------------------------------------------------------------------------
 struct LeafSite {
+    glm::vec3 attachment{0.0f}; // 细枝上的着生点，花梗从这里长出
     glm::vec3 position{0.0f};
     glm::vec3 normal{0.0f, 1.0f, 0.0f};
     glm::vec3 tangent{1.0f, 0.0f, 0.0f};
@@ -107,7 +109,3 @@ private:
     std::map<char, std::vector<std::string>> rules_;
     std::string grammarText_;
 };
-
-
-
-

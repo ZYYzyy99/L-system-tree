@@ -25,7 +25,7 @@ public:
     const std::string& grammar() const { return grammar_; }
 
 private:
-    void buildTrunk(const std::vector<Segment>& segs, int sides, bool refined, float rootFlare);
+    void buildTrunk(const std::vector<Segment>& segs, int sides, bool refined, float rootFlare, unsigned seed);
     void buildLeaves(const std::vector<LeafSite>& leaves, bool refined);
 
     LSystem   lsys_;

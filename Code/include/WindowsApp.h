@@ -10,6 +10,7 @@
 #include "Shader.h"
 #include "ShadowMap.h"
 #include "Snow.h"
+#include "Sakura.h"
 #include "Skybox.h"
 #include "Texture.h"
 #include "Tree.h"
@@ -26,6 +27,7 @@ public:
     ~WindowsApp();
 
     bool init(const char* title, int width, int height, bool visible = true);
+    bool captureSakura(const std::string& directory);
     bool captureReview(const std::string& directory);
     void run();
     void setWindSpeed(float speed) { windSpeed_ = speed; }   // --wind 命令行（capture 模式）用
@@ -84,6 +86,8 @@ private:
     float lastGrassRadius_  = -1.0f, lastGrassSeed_    = -1.0f;   // 重建去重
     Grass grass_;              // 土壤圈上的草（实例化草叶）
 
+    Sakura sakura_;
+    Shader sakuraShader_;
     Shader    snowShader_;         // 降雪粒子（冬季）
     Snow      snow_;
     float     snowIntensity_ = 0.0f;
@@ -97,9 +101,3 @@ private:
     bool   dragging_ = false;
     double lastX_ = 0.0, lastY_ = 0.0;
 };
-
-
-
-
-
-

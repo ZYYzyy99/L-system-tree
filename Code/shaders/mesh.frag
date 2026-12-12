@@ -1,4 +1,5 @@
 #version 330 core
+uniform float uRootRadius;
 in vec3 vWorldPos;
 in vec3 vNormal;
 in vec2 vUV;
@@ -178,6 +179,25 @@ void main() {
     albedo = mix(albedo, soil, soilMask);
 
     // ② 地表季节覆盖：让裸土/积雪一片片长出来，交界处自然交错
+
+    // ①b 根际泥土/树荫/贴近地面深色树皮（樱花树分支合入）
+// 根际的泥土、树荫和贴近地面的深色树皮，随主干粗细缩放。
+    if (uRootRadius > 0.0) {
+        float r = length(vWorldPos.xz) / uRootRadius;
+        if (uUseNormalMap == 0 && r < 8.0) {
+            float speckle = fbm2(vWorldPos.xz*9.0);
+            float edge = r + (speckle-0.5)*3.8;
+            float soil = 1.0-smoothstep(1.3,5.7,edge);
+            albedo = mix(albedo, uDirtColor*(0.48+0.85*speckle),soil);
+        } else if (uUseNormalMap != 0) {
+            float contact = smoothstep(0.0,0.85*uRootRadius,vWorldPos.y);
+            albedo *= mix(vec3(0.42,0.36,0.31),vec3(1.0),contact);
+        }
+    }
+
+    // 地表季节覆盖：世界坐标噪声做"斑块遮罩"，
+    // 让裸土/积雪一片片长出来，交界处自然交错
+
     if (uSnowAmount > 0.001 || uDirtAmount > 0.001) {
         float n = nBig * 0.62 + nFine * 0.38;
 
@@ -227,8 +247,3 @@ void main() {
 
     FragColor = vec4(color, 1.0);
 }
-
-
-
-
-

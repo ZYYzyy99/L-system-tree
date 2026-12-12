@@ -11,6 +11,9 @@ namespace {
 constexpr float  kPi = 3.14159265358979f;
 constexpr size_t kMaxProgramLength = 4000000;   // 字符串爆炸保护
 
+// 一轮生长中，每发出一根主枝，主轴就前进一节。
+int branchesPerLevel(const LSystemParams& p) { return p.sakura ? 3 : 2; }
+
 // 罗德里格斯旋转：把 v 绕单位轴 axis 转 rad 弧度
 glm::vec3 rotateAround(const glm::vec3& v, const glm::vec3& axis, float rad) {
     const float c = std::cos(rad), s = std::sin(rad);
@@ -81,14 +84,15 @@ void LSystem::buildRules(const LSystemParams& p) {
     rules_.clear();
     axiom_ = "A";
 
-    if (p.improvedSkeleton) {
-        // A 保留主轴，在不同高度发出侧枝；B 递归产生侧枝骨架。
-        // | 绕前进轴转黄金角，使各层主枝错开，而非挤在同一平面。
+    if (p.improvedSkeleton || p.sakura) {
         axiom_ = "FA";
-        rules_['A'] = {"[&B]F|A"};
-        rules_['B'] = {"F[+B][-B]", "F[&B][+B][-B]", "F[+B]F[-B]"};
-        grammarText_ = "axiom: FA\nA -> [&B]F|A\n"
-                       "B -> F[+B][-B] | F[&B][+B][-B] | F[+B]F[-B] (stochastic)\n"
+        std::string axis;
+        for (int i = 0; i < branchesPerLevel(p); ++i) axis += "[&B]F|";
+        rules_['A'] = {axis + "A"};
+        // 侧枝在分叉之间滚转，避免所有末梢落在同一平面。
+        rules_['B'] = {"F[+B]|[+B]", "F[+B]|[+B]|[+B]", "F[+B]|F[+B][-B]"};
+        grammarText_ = "axiom: FA\nA -> " + axis + "A\n"
+                       "B -> F[+B]|[+B] or F[+B]|[+B]|[+B] or F[+B]|F[+B][-B]\n"
                        "|: golden-angle roll\n";
         return;
     }
@@ -165,18 +169,43 @@ Skeleton LSystem::interpret(const LSystemParams& p, const std::string& program) 
     const float baseRadius = p.trunkRadius * (hierarchy ? p.trunkStrength : 1.0f) * p.trunkThickness;
     t.radius = baseRadius;
     bool firstSegment = true;
+    const int crownSteps = std::max(1, branchesPerLevel(p) * p.iterations);
+    auto crownLevel = [&]() { return float(t.axisSegments - 1) / crownSteps; };
+    std::mt19937 shapeRng(p.seed ^ 0x73ca14u);
+    auto variation = [&]() { return 2.0f*uni(shapeRng)-1.0f; };
 
     std::vector<Turtle> stack;
 
     for (char c : program) {
         const float jitter = (uni(rng) * 2.0f - 1.0f) * p.angleDeg * 0.2f;
-        const float spread = p.improvedSkeleton && t.depth == 1 ? p.crownSpread : 1.0f;
+        float spread = p.improvedSkeleton && t.depth == 1 ? p.crownSpread : 1.0f;
+        // 下层枝向外伸展，上层枝更多朝上生长。
+        if (hierarchy && t.depth == 1 && c == '&') {
+            spread *= (1.27f - 0.38f * crownLevel()) * (p.sakura ? 1.15f : 1.0f);
+        }
         const float ang = (glm::radians(p.angleDeg) + glm::radians(jitter)) * spread;
 
         switch (c) {
         case 'F': {
             orthonormalize(t);
-            const glm::vec3 end = t.pos + t.H * t.length;
+            if (p.improvedSkeleton && !firstSegment) {
+                const float bend = t.depth == 0 ? 0.065f : 0.14f;
+                const float lateral = variation();
+                t.H += bend * (lateral * t.L + variation() * t.U);
+                if (!p.sakura && t.depth > 0) {
+                    t.H.y += 0.09f;
+                    t.H.y = std::max(t.H.y, t.pos.y < 1.4f ? 0.22f : -0.15f);
+                }
+                orthonormalize(t);
+            }
+            if (p.sakura && t.depth > 0) {
+                // 压低高处的枝条，限制低枝向下钻入地面。
+                t.H.y = std::clamp(t.H.y, t.pos.y < 1.2f ? 0.18f : -0.17f,
+                                   t.pos.y > 3.8f ? 0.28f : 0.82f);
+                orthonormalize(t);
+            }
+            const float distance = p.improvedSkeleton && !firstSegment ? t.length*(1.0f+0.14f*variation()) : t.length;
+            const glm::vec3 end = t.pos + t.H * distance;
 
             Segment s;
             s.a = t.pos;
@@ -188,7 +217,7 @@ Skeleton LSystem::interpret(const LSystemParams& p, const std::string& program) 
                 if (t.depth == 0) {
                     // 主干按轴向进度连续收尖，避免每遇到 F 都骤减到细枝尺寸。
                     const float progress = static_cast<float>(++t.axisSegments) /
-                                           static_cast<float>(p.iterations + 1);
+                                           static_cast<float>(crownSteps + 1);
                     s.r1 = std::max(baseRadius * std::pow(std::max(1.0f - progress, 0.0f), 0.85f), 0.0015f);
                 } else {
                     s.r1 = std::max(t.radius * p.segmentTaper, 0.0015f);
@@ -197,16 +226,34 @@ Skeleton LSystem::interpret(const LSystemParams& p, const std::string& program) 
             s.depth = t.depth;
             s.parent = t.parent;
             s.v0 = t.texV;
-            s.v1 = t.texV + t.length;
+            s.v1 = t.texV + distance;
+            // 粗枝中段略向外拱，接近末端再抬起。细枝位置沿用真实骨架。
+            if (p.improvedSkeleton && !firstSegment && t.depth <= 2 && distance > 0.32f) {
+                Segment mid = s;
+                glm::vec3 offset = t.L * (0.055f * variation());
+                offset += t.U * (0.045f * variation());
+                if (t.depth > 0) offset.y -= 0.052f;
+                mid.b = t.pos + distance*(0.5f*t.H + offset);
+                mid.r1 = 0.5f*(s.r0+s.r1);
+                mid.v1 = 0.5f*(s.v0+s.v1);
+                skel.branches.push_back(mid);
+                s.parent = static_cast<int>(skel.branches.size())-1;
+                s.a = mid.b;
+                s.r0 = mid.r1;
+                s.v0 = mid.v1;
+            }
             skel.branches.push_back(s);
             t.parent = static_cast<int>(skel.branches.size()) - 1;
 
             t.pos = end;
             t.radius = s.r1;
-            t.length *= hierarchy && t.depth > 0 ? p.branchInternodeScale : p.lengthScale;
-            if (p.improvedSkeleton && firstSegment) {
-                // 裸干高度独立于冠内枝段长度，降低分枝点不压缩整棵树。
-                t.length = p.trunkLength * 0.60f;
+            if (p.improvedSkeleton && t.depth == 0) {
+                // 随机长短只作用于当前节，避免误差沿主干逐层累积。
+                // 樱花树每轮多发一枝，缩短节间以维持低矮宽冠。
+                const float spacing = p.sakura ? 0.14f : 0.25f;
+                t.length = firstSegment ? p.trunkLength * spacing : t.length * 0.915f;
+            } else {
+                t.length *= hierarchy && t.depth > 0 ? p.branchInternodeScale : p.lengthScale;
             }
             firstSegment = false;
             t.texV = s.v1;
@@ -235,10 +282,20 @@ Skeleton LSystem::interpret(const LSystemParams& p, const std::string& program) 
         case '[':
             stack.push_back(t);
             t.depth += 1;
+            if (p.improvedSkeleton && t.depth > 1) {
+                const float roll = glm::radians(60.0f + 34.0f*variation());
+                t.L = rotateAround(t.L, t.H, roll);
+                t.U = rotateAround(t.U, t.H, roll);
+            }
             if (hierarchy) {
                 // 分叉的尺度缩放与同一枝条的延伸缩放分开。
                 t.radius = std::max(t.radius * p.childRadiusScale, 0.002f);
-                t.length *= t.depth == 1 ? p.primaryLengthScale : p.childLengthScale;
+                if (t.depth == 1) {
+                    const float reach = p.trunkLength * p.primaryLengthScale * (0.40f - 0.13f * crownLevel());
+                    t.length = reach * (p.sakura ? 1.28f : 1.0f);
+                } else {
+                    t.length *= p.childLengthScale;
+                }
             }
             break;
 
@@ -327,7 +384,9 @@ Skeleton LSystem::interpret(const LSystemParams& p, const std::string& program) 
         constexpr size_t maxLeaves = 120000;
         for (size_t i = 0; i < skel.branches.size() && skel.leaves.size() < maxLeaves; ++i) {
             const auto& b = skel.branches[i];
-            if (tipDistance[i] > 3 || (b.r0 + b.r1) * 0.5f > p.leafBearingRadius) continue;
+            const bool twigTip = b.depth > 0 && tipDistance[i] == 0;
+            const float maxRadius = p.leafBearingRadius * p.trunkThickness;
+            if (!twigTip && (tipDistance[i] > 3 || (b.r0 + b.r1) * 0.5f > maxRadius)) continue;
             const float length = glm::length(b.b - b.a);
             const glm::vec3 dir = (b.b - b.a) / length;
             const glm::vec3 ref = glm::normalize(b.ref - dir * glm::dot(b.ref, dir));
@@ -344,7 +403,8 @@ Skeleton LSystem::interpret(const LSystemParams& p, const std::string& program) 
                 if (glm::length(normal) < 1e-4f) normal = glm::cross(up, ref);
                 LeafSite leaf;
                 const float radius = b.r0 * (1.0f - tLeaf) + b.r1 * tLeaf;
-                leaf.position = b.a + (b.b - b.a) * tLeaf + radial * (radius + 0.018f + random() * 0.035f);
+                leaf.attachment = b.a + (b.b - b.a) * tLeaf;
+                leaf.position = leaf.attachment + radial * (radius + 0.018f + random() * 0.035f);
                 leaf.normal = glm::normalize(normal);
                 leaf.tangent = glm::normalize(glm::cross(up, leaf.normal));
                 leaf.size = p.leafSize * (0.70f + 0.50f * random());
@@ -364,7 +424,3 @@ Skeleton LSystem::generate(const LSystemParams& p) {
     buildRules(p);
     return interpret(p, expand(p));
 }
-
-
-
-
