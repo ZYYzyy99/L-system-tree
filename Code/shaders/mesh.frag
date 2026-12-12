@@ -39,6 +39,8 @@ uniform vec3  uTreePos;        // 树根世界位置（土壤圈圆心）
 uniform float uSoilRadius;     // 树根土壤圈半径（米，0 = 关闭）
 uniform vec3  uSoilColor;      // 树根附近裸土颜色
 uniform float uSoilFeather;    // 土壤圈边缘过渡宽度（0~1，越大过渡越宽）
+uniform float uGrassFadeStart; // 远处草地开始变纯绿的距离（米）
+uniform float uGrassFadeEnd;   // 远处草地完全纯绿的距离（米）
 
 // ---- 地表斑块噪声：让裸土/积雪成片覆盖，而不是整体调色 ----
 float hash21(vec2 p) {
@@ -131,10 +133,29 @@ vec3 appliedNormal(vec3 N) {
 }
 
 void main() {
-    vec3 albedo = mix(texture(uTexA, vUV).rgb, texture(uTexB, vUV).rgb, uBlend) * uBaseColor;
-
     // 世界坐标噪声斑块（树根土壤圈与季节覆盖共用）
     vec2 wp = vWorldPos.xz;
+    vec3 albedo;
+    if (uUseNormalMap == 1) {
+        // 树干/树枝：原样采样（UV 不做扰动，避免扭曲树皮）
+        albedo = mix(texture(uTexA, vUV).rgb, texture(uTexB, vUV).rgb, uBlend) * uBaseColor;
+    } else {
+        // 草地近中景：降低重复感
+        //  ① UV 低频扰动（±0.03 格 ≈ ±12cm），打散平铺网格的直线规律
+        vec2 gUV = vUV + 0.03 * vec2(vnoise(wp * 3.1 + 1.7) - 0.5,
+                                     vnoise(wp * 3.1 + 9.1) - 0.5);
+        albedo = mix(texture(uTexA, gUV).rgb, texture(uTexB, gUV).rgb, uBlend) * uBaseColor;
+        //  ② 草色斑驳：约 1m 尺度明暗起伏（真实草地深浅不一的草丛团）
+        albedo *= 0.94 + 0.12 * (fbm2(wp * 1.05 + 3.7) / 0.875);
+        //  ③ 远处草地直接渲染成均匀草绿：取贴图最高 mip 平均色（季节一致），
+        //     消除远景平铺重复与摩尔纹；雾照常叠加
+        float distXZ = length(uCameraPos.xz - vWorldPos.xz);
+        float farFade = smoothstep(uGrassFadeStart, uGrassFadeEnd, distXZ);
+        vec3 flatGrass = mix(textureLod(uTexA, gUV, 9.0).rgb,
+                             textureLod(uTexB, gUV, 9.0).rgb, uBlend) * uBaseColor;
+        albedo = mix(albedo, flatGrass, farFade);
+    }
+
     float nBig  = fbm2(wp * 0.22);           // 4~5 米尺度的大斑块
     float nFine = fbm2(wp * 0.90 + 11.7);    // 边界处的碎斑
 

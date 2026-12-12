@@ -421,6 +421,8 @@ void WindowsApp::render() {
     meshShader_.set("uSoilRadius", soilRadius_);                  // 树根土壤圈
     meshShader_.set("uSoilColor", glm::vec3(0.34f, 0.26f, 0.18f));   // 明亮裸土棕（避免暗成黑斑）
     meshShader_.set("uSoilFeather", soilFeather_);
+    meshShader_.set("uGrassFadeStart", 16.0f);   // 远处草地纯绿：16m 开始过渡
+    meshShader_.set("uGrassFadeEnd", 48.0f);   // 48m 完全纯绿（消除远景摩尔纹/重复）
     ground_.bindTexture(0);
     ground_.bindTexture(1);
     ground_.draw();
