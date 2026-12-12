@@ -25,8 +25,10 @@ void checkMesh(const TreeGeometry& mesh) {
 int main() {
     checkMesh(buildCurvedLeafGeometry());
     require(buildBranchGeometry({},0.65f).vertices.empty(),"empty tree handling");
+    for (bool cherry : {false, true})
     for(unsigned seed:{1234u,42u,2026u,0u,99u}) for(int iterations:{3,6,8}) {
         LSystem lsys; LSystemParams p; p.seed=seed; p.iterations=iterations;
+        p.sakura = cherry;
         p.distributedLeaves=false; const auto before=lsys.generate(p);
         p.distributedLeaves=true; const auto after=lsys.generate(p), repeat=lsys.generate(p);
         require(before.branches.size()==after.branches.size(),"foliage changed topology");
