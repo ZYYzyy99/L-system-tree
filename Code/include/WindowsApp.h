@@ -1,4 +1,4 @@
-﻿#pragma once
+#pragma once
 #include <GLFW/glfw3.h>
 #include "Camera.h"
 #include "DebugUI.h"
@@ -9,6 +9,7 @@
 #include "Shader.h"
 #include "ShadowMap.h"
 #include "Snow.h"
+#include "Sakura.h"
 #include "Skybox.h"
 #include "Texture.h"
 #include "Tree.h"
@@ -25,6 +26,7 @@ public:
     ~WindowsApp();
 
     bool init(const char* title, int width, int height, bool visible = true);
+    bool captureSakura(const std::string& directory);
     bool captureReview(const std::string& directory);
     void run();
     void setWindSpeed(float speed) { windSpeed_ = speed; }   // --wind 命令行（capture 模式）用
@@ -75,6 +77,8 @@ private:
     float     windTime_  = 0.0f;   // 风动画时间（每帧取 glfwGetTime）
     FallingLeaves falling_;        // 落叶粒子系统（量随风速，物理下落）
 
+    Sakura sakura_;
+    Shader sakuraShader_;
     Shader    snowShader_;         // 降雪粒子（冬季）
     Snow      snow_;
     float     snowIntensity_ = 0.0f;
@@ -86,9 +90,3 @@ private:
     bool   dragging_ = false;
     double lastX_ = 0.0, lastY_ = 0.0;
 };
-
-
-
-
-
-

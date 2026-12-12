@@ -81,6 +81,15 @@ void LSystem::buildRules(const LSystemParams& p) {
     rules_.clear();
     axiom_ = "A";
 
+    if (p.sakura) {
+        // 每层错开三根主枝，短主轴和横向分叉形成宽冠。
+        axiom_ = "FA";
+        rules_['A'] = {"[&B]|[&B]|[&B]F|A"};
+        rules_['B'] = {"F[+B][-B]", "F[&B][+B][-B]", "F[+B]F[-B]"};
+        grammarText_ = "axiom: FA\nA -> [&B]|[&B]|[&B]F|A\n"
+                       "B -> F[+B][-B] | F[&B][+B][-B] | F[+B]F[-B]\n";
+        return;
+    }
     if (p.improvedSkeleton) {
         // A 保留主轴，在不同高度发出侧枝；B 递归产生侧枝骨架。
         // | 绕前进轴转黄金角，使各层主枝错开，而非挤在同一平面。
@@ -176,6 +185,12 @@ Skeleton LSystem::interpret(const LSystemParams& p, const std::string& program) 
         switch (c) {
         case 'F': {
             orthonormalize(t);
+            if (p.sakura && t.depth > 0) {
+                // 压低高处的枝条，限制低枝向下钻入地面。
+                t.H.y = std::clamp(t.H.y, t.pos.y < 1.2f ? 0.18f : -0.17f,
+                                   t.pos.y > 3.8f ? 0.28f : 0.82f);
+                orthonormalize(t);
+            }
             const glm::vec3 end = t.pos + t.H * t.length;
 
             Segment s;
@@ -206,7 +221,7 @@ Skeleton LSystem::interpret(const LSystemParams& p, const std::string& program) 
             t.length *= hierarchy && t.depth > 0 ? p.branchInternodeScale : p.lengthScale;
             if (p.improvedSkeleton && firstSegment) {
                 // 裸干高度独立于冠内枝段长度，降低分枝点不压缩整棵树。
-                t.length = p.trunkLength * 0.60f;
+                t.length = p.trunkLength * (p.sakura ? 0.48f : 0.60f);
             }
             firstSegment = false;
             t.texV = s.v1;
@@ -239,6 +254,7 @@ Skeleton LSystem::interpret(const LSystemParams& p, const std::string& program) 
                 // 分叉的尺度缩放与同一枝条的延伸缩放分开。
                 t.radius = std::max(t.radius * p.childRadiusScale, 0.002f);
                 t.length *= t.depth == 1 ? p.primaryLengthScale : p.childLengthScale;
+                if (p.sakura && t.depth == 1) t.length *= 1.28f;
             }
             break;
 
@@ -327,7 +343,9 @@ Skeleton LSystem::interpret(const LSystemParams& p, const std::string& program) 
         constexpr size_t maxLeaves = 120000;
         for (size_t i = 0; i < skel.branches.size() && skel.leaves.size() < maxLeaves; ++i) {
             const auto& b = skel.branches[i];
-            if (tipDistance[i] > 3 || (b.r0 + b.r1) * 0.5f > p.leafBearingRadius) continue;
+            const bool cherryTip = p.sakura && b.depth > 0 && tipDistance[i] == 0;
+            const float maxRadius = p.leafBearingRadius * (p.sakura ? p.trunkThickness : 1.0f);
+            if (!cherryTip && (tipDistance[i] > 3 || (b.r0 + b.r1) * 0.5f > maxRadius)) continue;
             const float length = glm::length(b.b - b.a);
             const glm::vec3 dir = (b.b - b.a) / length;
             const glm::vec3 ref = glm::normalize(b.ref - dir * glm::dot(b.ref, dir));
@@ -344,7 +362,8 @@ Skeleton LSystem::interpret(const LSystemParams& p, const std::string& program) 
                 if (glm::length(normal) < 1e-4f) normal = glm::cross(up, ref);
                 LeafSite leaf;
                 const float radius = b.r0 * (1.0f - tLeaf) + b.r1 * tLeaf;
-                leaf.position = b.a + (b.b - b.a) * tLeaf + radial * (radius + 0.018f + random() * 0.035f);
+                leaf.attachment = b.a + (b.b - b.a) * tLeaf;
+                leaf.position = leaf.attachment + radial * (radius + 0.018f + random() * 0.035f);
                 leaf.normal = glm::normalize(normal);
                 leaf.tangent = glm::normalize(glm::cross(up, leaf.normal));
                 leaf.size = p.leafSize * (0.70f + 0.50f * random());
@@ -364,7 +383,3 @@ Skeleton LSystem::generate(const LSystemParams& p) {
     buildRules(p);
     return interpret(p, expand(p));
 }
-
-
-
-

@@ -52,7 +52,7 @@ bool DebugUI::draw(LSystemParams& p, SeasonCycle& season, bool& shadows,
     bool dirty = false;
 
     ImGui::SetNextWindowPos(ImVec2(12, 12), ImGuiCond_FirstUseEver);
-    ImGui::SetNextWindowSize(ImVec2(365, 455), ImGuiCond_FirstUseEver);
+    ImGui::SetNextWindowSize(ImVec2(365, 500), ImGuiCond_FirstUseEver);
     ImGui::Begin("L-System Tree");
 
     ImGui::Text("%.0f FPS   branches %d   leaves %d   falling %d", fps, branches, leaves, fallingCount);
@@ -60,17 +60,30 @@ bool DebugUI::draw(LSystemParams& p, SeasonCycle& season, bool& shadows,
 
     if (ImGui::CollapsingHeader("Tree shape", ImGuiTreeNodeFlags_DefaultOpen)) {
         ImGui::PushItemWidth(180.0f);
-        const char* versions[] = {
-            "Original", "1. New skeleton", "2. Branch sizes",
-            "3. Leaves along twigs", "4. Final (smooth mesh)"
-        };
-        int stage = p.generationStage();
-        if (ImGui::Combo("Compare versions", &stage, versions, IM_ARRAYSIZE(versions))) {
-            p.setGenerationStage(stage);
-            dirty = true;
+        int species = p.sakura ? 1 : 0;
+        if (ImGui::Combo("Tree species", &species, "Broadleaf\0Cherry blossom\0")) {
+            p.sakura = species == 1;
+            p.setGenerationStage(4);
+            season.setPhase(p.sakura ? 0.0f : 1.0f);
+            season.speed = 0.0f;
+            showLeaves = true;
+            resetView = dirty = true;
         }
-        ImGui::SetItemTooltip("Compare with the same tree seed and camera.");
+        if (!p.sakura) {
+            const char* versions[] = {
+                "Original", "1. New skeleton", "2. Branch sizes",
+                "3. Leaves along twigs", "4. Final (smooth mesh)"
+            };
+            int stage = p.generationStage();
+            if (ImGui::Combo("Compare versions", &stage, versions, IM_ARRAYSIZE(versions))) {
+                p.setGenerationStage(stage);
+                dirty = true;
+            }
+            ImGui::SetItemTooltip("Compare with the same tree seed and camera.");
 
+        } else {
+            ImGui::TextDisabled("Spring bloom  /  Summer foliage");
+        }
         dirty |= ImGui::SliderInt("Branching levels", &p.iterations, 3, 8);
         dirty |= ImGui::SliderFloat("Branch angle", &p.angleDeg, 5.0f, 60.0f, "%.0f deg");
         dirty |= ImGui::SliderFloat("Trunk thickness", &p.trunkThickness, 0.5f, 2.0f, "%.2fx");
@@ -79,8 +92,8 @@ bool DebugUI::draw(LSystemParams& p, SeasonCycle& season, bool& shadows,
             dirty |= ImGui::SliderFloat("First branch height", &p.firstBranchHeight, 0.3f, 1.8f, "%.2f");
             dirty |= ImGui::SliderFloat("Main branch spread", &p.crownSpread, 1.0f, 2.5f, "%.2fx");
         }
-        ImGui::Checkbox("Show leaves (L)", &showLeaves);
-        if (showLeaves) {
+        ImGui::Checkbox(p.sakura ? "Flowers & leaves (L)" : "Show leaves (L)", &showLeaves);
+        if (showLeaves && (!p.sakura || season.phase() >= 0.6f)) {
             dirty |= ImGui::SliderFloat("Leaf size", &p.leafSize, 0.10f, 0.50f, "%.2f");
         }
 
@@ -118,7 +131,10 @@ bool DebugUI::draw(LSystemParams& p, SeasonCycle& season, bool& shadows,
         ImGui::SliderFloat("speed", &season.speed, 0.0f, 0.5f, "%.3f /s");
         float phase = season.phase();
         if (ImGui::SliderFloat("phase", &phase, 0.0f, 4.0f, "%.2f")) season.setPhase(phase);
-        if (ImGui::Button("Spring")) season.setPhase(0.0f);
+        if (ImGui::Button("Spring")) {
+            season.setPhase(0.0f);
+            if (p.sakura) dirty = true;
+        }
         ImGui::SameLine();
         if (ImGui::Button("Summer")) season.setPhase(1.0f);
         ImGui::SameLine();
