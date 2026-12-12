@@ -87,6 +87,7 @@ bool WindowsApp::init(const char* title, int width, int height, bool visible) {
     if (!depthShader_.loadFromFile(assetPath("shaders/depth.vert"), assetPath("shaders/depth.frag"), "depth")) return false;
     if (!depthLeafShader_.loadFromFile(assetPath("shaders/depth_leaf.vert"), assetPath("shaders/depth_leaf.frag"), "depth_leaf")) return false;
     if (!snowShader_.loadFromFile(assetPath("shaders/snow.vert"), assetPath("shaders/snow.frag"), "snow")) return false;
+    if (!grassShader_.loadFromFile(assetPath("shaders/grass.vert"), assetPath("shaders/grass.frag"), "grass")) return false;
 
     // 四季各一套树皮 / 树皮法线 / 叶子贴图
     for (int i = 0; i < 4; ++i) {
@@ -105,6 +106,7 @@ bool WindowsApp::init(const char* title, int width, int height, bool visible) {
     std::printf("[Tree] branches=%d leaves=%d\n", tree_.branchCount(), tree_.leafCount());
     falling_.init(&tree_.leafSites());   // 落叶出生点：从树冠真实叶片位置采样
     snow_.init(5000);                    // 降雪粒子（冬季才可见）
+    buildGrass();                        // 土壤圈上的草（固定种子，capture 可复现）
 
     resetComparisonView();
 
@@ -155,8 +157,10 @@ void WindowsApp::run() {
                                     showLeaves_, resetView, screenshot_,
                                     tree_.branchCount(), tree_.leafCount(), fps_,
                                     windSpeed_, falling_.count(),
-                                    soilRadius_, soilFeather_);
+                                    soilRadius_, soilFeather_,
+                                    grassDensity_, grassHeight_);
         if (dirty) tree_.rebuild(params_);
+        buildGrass();   // 草密度/高度/土壤半径/树种子变化时自动重建
         if (resetView) resetComparisonView();
 
         season_.update(dt);
@@ -215,7 +219,8 @@ bool WindowsApp::captureReview(const std::string& directory) {
             ui_.draw(params_,season_,shadows_,showLeaves_,view,screenshot,
                      tree_.branchCount(),tree_.leafCount(),fps_,
                      windSpeed_,falling_.count(),
-                     soilRadius_,soilFeather_);
+                     soilRadius_,soilFeather_,
+                     grassDensity_,grassHeight_);
             fallSimTime_ += 0.34f;              // 落叶固定推进（与风时间一致，可复现）
             falling_.update(0.34f, fallSimTime_, windSpeed_, kWindDir, 0.0f);
             render(); ui_.endFrame();
@@ -334,6 +339,14 @@ void WindowsApp::shadowPass(const glm::mat4& lightMat, const SeasonLook& look, i
     glEnable(GL_CULL_FACE);
 }
 
+// 土壤圈上的草：密度/高度/半径/树种子变化时才重建（实例化，代价低）
+void WindowsApp::buildGrass() {
+    const float d = grassDensity_, h = grassHeight_, r = soilRadius_, s = (float)params_.seed;
+    if (d == lastGrassDensity_ && h == lastGrassHeight_ && r == lastGrassRadius_ && s == lastGrassSeed_) return;
+    lastGrassDensity_ = d; lastGrassHeight_ = h; lastGrassRadius_ = r; lastGrassSeed_ = s;
+    grass_.build(r, h, (int)d, params_.seed);
+}
+
 void WindowsApp::render() {
     int fbW = 0, fbH = 0;
     glfwGetFramebufferSize(window_, &fbW, &fbH);
@@ -412,6 +425,23 @@ void WindowsApp::render() {
     ground_.draw();
     meshShader_.set("uSnowAmount", 0.0f);                      // 树干/树枝不积雪
     meshShader_.set("uDirtAmount", 0.0f);
+
+    // 树根土壤圈上的草：随机高度的草叶（冬季被雪盖住不画）
+    if (winter < 0.55f && !grass_.empty()) {
+        grassShader_.use();
+        applyLighting(grassShader_, look, lightMat);
+        grassShader_.set("uViewProj", vp);
+        grassShader_.set("uCameraPos", camera_.position());
+        grassShader_.set("uWindDir", kWindDir);
+        grassShader_.set("uWindSpeed", windSpeed_);
+        grassShader_.set("uTime", windTime_);
+        const glm::vec3 grassGreen(0.34f, 0.52f, 0.22f);      // 夏季鲜绿
+        const glm::vec3 grassDry(0.38f, 0.33f, 0.17f);        // 秋季枯黄
+        grassShader_.set("uGrassColor", glm::mix(grassGreen, grassDry, dirtCover) * look.groundTint);
+        glDisable(GL_CULL_FACE);      // 薄草片双面渲染（背面不剔除）
+        grass_.drawInstanced();
+        glEnable(GL_CULL_FACE);
+    }
 
     // 树干：两套树皮交叉淡入，叠加切线空间法线贴图增强沟壑立体感
     barkTex_[iA].bind(0);
