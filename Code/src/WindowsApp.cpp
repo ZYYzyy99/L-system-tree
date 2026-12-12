@@ -154,7 +154,8 @@ void WindowsApp::run() {
         const bool dirty = ui_.draw(params_, season_, shadows_,
                                     showLeaves_, resetView, screenshot_,
                                     tree_.branchCount(), tree_.leafCount(), fps_,
-                                    windSpeed_, falling_.count());
+                                    windSpeed_, falling_.count(),
+                                    soilRadius_, soilFeather_, soilBump_);
         if (dirty) tree_.rebuild(params_);
         if (resetView) resetComparisonView();
 
@@ -213,7 +214,8 @@ bool WindowsApp::captureReview(const std::string& directory) {
             bool view=false,screenshot=false;
             ui_.draw(params_,season_,shadows_,showLeaves_,view,screenshot,
                      tree_.branchCount(),tree_.leafCount(),fps_,
-                     windSpeed_,falling_.count());
+                     windSpeed_,falling_.count(),
+                     soilRadius_,soilFeather_,soilBump_);
             fallSimTime_ += 0.34f;              // 落叶固定推进（与风时间一致，可复现）
             falling_.update(0.34f, fallSimTime_, windSpeed_, kWindDir, 0.0f);
             render(); ui_.endFrame();
@@ -401,6 +403,11 @@ void WindowsApp::render() {
     meshShader_.set("uSnowColor", glm::vec3(0.88f, 0.92f, 0.98f));
     meshShader_.set("uDirtAmount", dirtCover);                 // 秋季裸土
     meshShader_.set("uDirtColor", glm::vec3(0.18f, 0.14f, 0.11f));
+    meshShader_.set("uTreePos", glm::vec3(0.0f));                 // 树根位于原点
+    meshShader_.set("uSoilRadius", soilRadius_);                  // 树根土壤圈
+    meshShader_.set("uSoilColor", glm::vec3(0.16f, 0.12f, 0.09f));
+    meshShader_.set("uSoilFeather", soilFeather_);
+    meshShader_.set("uSoilBump", soilBump_);
     ground_.bindTexture(0);
     ground_.bindTexture(1);
     ground_.draw();

@@ -1,4 +1,4 @@
-﻿#version 330 core
+#version 330 core
 in vec3 vWorldPos;
 in vec3 vNormal;
 in vec2 vUV;
@@ -34,6 +34,12 @@ uniform sampler2D uNormalMapA; // 树皮法线贴图（季节 A）
 uniform sampler2D uNormalMapB; // 树皮法线贴图（季节 B）
 uniform int   uUseNormalMap;   // 1 = 启用(树干)，0 = 关闭(地面)
 uniform float uExposure;       // 曝光参数，色彩分级用
+
+uniform vec3  uTreePos;        // 树根世界位置（土壤圈圆心）
+uniform float uSoilRadius;     // 树根土壤圈半径（米，0 = 关闭）
+uniform vec3  uSoilColor;      // 树根附近裸土颜色
+uniform float uSoilFeather;    // 土壤圈边缘过渡宽度（0~1，越大过渡越宽）
+uniform float uSoilBump;       // 土壤颗粒法线强度（0 = 关闭）
 
 // ---- 地表斑块噪声：让裸土/积雪成片覆盖，而不是整体调色 ----
 float hash21(vec2 p) {
@@ -104,8 +110,7 @@ float shadowFactor(vec3 N) {
 // ---- 由屏幕空间导数重建 TBN，把切线空间法线贴图转回世界空间 ----
 // 让树皮拥有真实的沟壑凹凸，而无需增加网格面数
 vec3 appliedNormal(vec3 N) {
-    if (uUseNormalMap == 0) return N;
-
+    if (uUseNormalMap == 1) {
     vec3 dp1 = dFdx(vWorldPos);
     vec3 dp2 = dFdy(vWorldPos);
     vec2 duv1 = dFdx(vUV);
@@ -123,26 +128,49 @@ vec3 appliedNormal(vec3 N) {
     vec3 n = normalize(mix(nA, nB, uBlend));
     n = normalize(tbn * n);
     return dot(n, N) < 0.0 ? N : n;   // 防翻转保护
+    }
+
+    // 地面：树根土壤圈内做颗粒微起伏（屏幕导数法线，让泥土有质感）
+    if (uSoilRadius <= 0.001 || uSoilBump <= 0.001) return N;
+    vec2 wp = vWorldPos.xz;
+    float dRoot = length(wp - uTreePos.xz);
+    if (dRoot > uSoilRadius) return N;
+
+    float g1 = vnoise(wp * 3.0 + 17.3);
+    float g2 = vnoise(wp * 7.5 + 91.7);
+    float g3 = vnoise(wp * 13.0 + 5.3);
+    float h  = (g1 * 0.55 + g2 * 0.30 + g3 * 0.15) * uSoilBump;
+    vec3 n = normalize(vec3(-dFdx(h), -dFdy(h), 1.0));
+    return dot(n, N) < 0.0 ? N : n;
 }
 
 void main() {
     vec3 albedo = mix(texture(uTexA, vUV).rgb, texture(uTexB, vUV).rgb, uBlend) * uBaseColor;
 
-    // 地表季节覆盖：世界坐标噪声做"斑块遮罩"，
-    // 让裸土/积雪一片片长出来，交界处自然交错
+    // 世界坐标噪声斑块（树根土壤圈与季节覆盖共用）
+    vec2 wp = vWorldPos.xz;
+    float nBig  = fbm2(wp * 0.22);           // 4~5 米尺度的大斑块
+    float nFine = fbm2(wp * 0.90 + 11.7);    // 边界处的碎斑
+
+    // ① 树根土壤圈：以树根为圆心的裸土，中心全土、边缘向草地软过渡；
+    //    碎斑噪声让土色不单调（细小土粒/枯叶痕）
+    float dRoot = length(wp - uTreePos.xz);
+    float soilMask = (uSoilRadius > 0.001)
+        ? 1.0 - smoothstep(uSoilRadius * (1.0 - uSoilFeather), uSoilRadius, dRoot)
+        : 0.0;
+    vec3 soil = uSoilColor * (0.80 + 0.35 * nFine);
+    albedo = mix(albedo, soil, soilMask);
+
+    // ② 地表季节覆盖：让裸土/积雪一片片长出来，交界处自然交错
     if (uSnowAmount > 0.001 || uDirtAmount > 0.001) {
-        vec2 wp = vWorldPos.xz;
+        float n = nBig * 0.62 + nFine * 0.38;
 
-        float nBig  = fbm2(wp * 0.22);           // 4~5 米尺度的大斑块
-        float nFine = fbm2(wp * 0.90 + 11.7);    // 边界处的碎斑
-        float n     = nBig * 0.62 + nFine * 0.38;
-
-        // ① 秋天：草色褪去，露出斑驳裸土
+        // 秋天：草色褪去，露出斑驳裸土（土壤圈之外也逐步变土）
         float dirtMask = coverMask(uDirtAmount, n);
-        vec3 soil = uDirtColor * (0.72 + 0.55 * nFine);
-        albedo = mix(albedo, soil, dirtMask);
+        vec3 drySoil = uDirtColor * (0.72 + 0.55 * nFine);
+        albedo = mix(albedo, drySoil, dirtMask);
 
-        // ② 冬天：雪盖在土上，用另一套相位，和土斑交错
+        // 冬天：雪盖在最上层（树根土壤圈也被雪盖住，符合现实）
         float nSnow = nBig * 0.55 + nFine * 0.45 + 0.06;
         float snowMask = coverMask(uSnowAmount, nSnow);
         vec3 snowy = uSnowColor * (0.93 + 0.10 * nFine);
