@@ -186,7 +186,9 @@ void main() {
 
     float ndl    = max(dot(N, L), 0.0);
     float shadow = shadowFactor(N);
-    shadow = mix(shadow, 1.0, soilMask);   // 土壤圈内豁免树影：保持干净的纯棕色
+    // 树影豁免：2m 圈内完全无影（纯棕不受干扰）；圈外 0.05m 极窄过渡，肉眼几乎不可见
+    float shadeExempt = 1.0 - smoothstep(uSoilRadius, uSoilRadius + 0.05, dRoot);
+    shadow = mix(shadow, 1.0, shadeExempt);
 
     vec3 ambient = uAmbient * albedo;
     vec3 diffuse = albedo * uLightColor * ndl * shadow;
