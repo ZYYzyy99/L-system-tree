@@ -39,7 +39,7 @@ public:
     void reset(unsigned seed);
 
     // 每帧推进物理（windSpeed<=0 停止生成，已落的继续落完）
-    void update(float dt, float simTime, float windSpeed, const glm::vec3& windDir, float groundY);
+    void update(float dt, float simTime, float windSpeed, const glm::vec3& windDir, float groundY, float leafFactor = 1.0f);   // leafFactor：落叶强度倍率（0~1，冬季传 0 则不生成新落叶）
 
     // 需先绑定 leafShader_ 且已 set uFalling=1 / uLeafDensity=1（落叶不受季节密度裁剪）
     void draw() const;
@@ -47,7 +47,7 @@ public:
     int  count() const { return active_; }
 
 private:
-    void spawn(float dt, float simTime, float windSpeed, const glm::vec3& windDir);
+    void spawn(float dt, float simTime, float windSpeed, const glm::vec3& windDir, float leafFactor);
     void uploadInstances();
 
     const std::vector<LeafSite>* canopy_ = nullptr;
