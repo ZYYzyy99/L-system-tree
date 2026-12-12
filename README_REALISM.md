@@ -17,11 +17,13 @@
 | 着色 | 光照 / 阴影 / 法线 / 色调映射 | `Code/shaders/*.frag` |
 | 风 | GPU 顶点风场（枝干摇摆 + 每片叶子独立摇晃，滑块控制风速） | `Code/shaders/*.vert`, `WindowsApp.cpp` |
 | 落叶 | CPU 粒子物理（量随风速，重力+阻力+风场，billboard 渲染） | `Code/include/FallingLeaves.h`, `Code/src/FallingLeaves.cpp` |
+| 土壤 | 树根附近的裸土圈（GPU 着色，滑块控制半径/过渡/颗粒感） | `Code/shaders/mesh.frag` |
 | 组装 | 窗口、帧循环、四季、绘制调度 | `Code/src/WindowsApp.cpp`, `Code/include/WindowsApp.h` |
 
 本次四条改造分别落在 **着色**（① tone mapping）、**贴图**（② 写实纹理）、
 **着色+贴图**（③ 叶片 SSS/抖动）、**网格**（④ 曲面细分）。见第 1~4 节。
-此后又新增 **风效果**（⑤ GPU 顶点风场，见 3.6 节）与 **落叶效果**（⑥ 随风量物理飘落，见 3.7 节）。
+此后又新增 **风效果**（⑤ GPU 顶点风场，见 3.6 节）、**落叶效果**（⑥ 随风量物理飘落，见 3.7 节）
+与 **树根土壤圈**（⑦ 树根附近呈现裸土，见 3.8 节）。
 
 ---
 
@@ -141,6 +143,9 @@ albedo *= mix(vec3(1.0), jitterTint, uColorJitter);
 | `strength = 2.2` | 树皮法线凹凸强度 | `ProcTex.cpp::barkNormal()` |
 | `bake 尺寸 512` | 树皮/法线贴图分辨率 | `WindowsApp::init()` |
 | `kSpawnRate = 2.5` | 每秒落叶数 = kSpawnRate × 风速（量随风速增大） | `FallingLeaves.cpp` 常量 |
+| `soilRadius = 4.0` | 树根土壤圈半径（米，0 = 关闭） | `WindowsApp.h` 默认 + `DebugUI.cpp` Ground 面板 |
+| `soilFeather = 0.35` | 土壤圈边缘软过渡宽度（0~1） | 同上 |
+| `soilBump = 0.45` | 土壤颗粒感法线强度（0 = 平坦） | 同上 |
 
 ---
 
@@ -206,6 +211,25 @@ albedo *= mix(vec3(1.0), jitterTint, uColorJitter);
   [树根特写落叶对比](Demo/realism-snapshots/fall/v4-root-detail-fall-compare.png) 与
   [满树落叶对比](Demo/realism-snapshots/fall/v4-seed-1234-leaves-fall-compare.png)。
 
+## 3.8 树根土壤圈（新增）
+
+- 面板 Ground → **Soil radius / Soil feather / Soil bump** 三个滑块：
+  树根附近的地面呈现一片有颗粒质感的**裸土**，中心全土、外缘向草地软过渡；
+  拖动即时生效、不重建树（全部在 GPU 片元着色器完成）。
+- 原理（`Code/shaders/mesh.frag`）：
+  - 树根画在原点（`uTreePos=(0,0,0)`），以它为圆心按距离平滑掏土：
+    `soilMask = 1 - smoothstep(radius·(1-feather), radius, |xz-树根|)`——
+    `soilRadius` 定圆大小、`soilFeather` 定边缘过渡宽度；
+  - 土色用高频碎斑噪声扰动（每块土粒明暗不一，不单调），秋季裸土、冬季积雪仍在最上层覆盖，四季统一；
+  - **颗粒感**：`appliedNormal()` 新增地面分支——土壤圈内用 3 层世界坐标噪声叠加
+    （`vnoise` 频率 3.0 / 7.5 / 13.0 加权 0.55/0.30/0.15）× `uSoilBump` 做屏幕导数法线
+    （`dFdx/dFdy` 求坡度），让泥土有真实微起伏；圈外或 `uSoilBump=0` 自动退回平坦法线。
+- uniform：`uTreePos`、`uSoilRadius`、`uSoilColor{0.16,0.12,0.09}`、`uSoilFeather`、`uSoilBump`。
+- 可复现验证：capture 同相机 before/after（`_cap_soil_before` vs `_cap_soil_after`），
+  v4 树根特写帧 **meanΔ=18.1、43.5% 像素明显变化**（土壤圈强烈可见）；
+  远景帧约 8.5% 微变（不影响整体场景）；对比图见
+  [树根特写 before/after/差异](Demo/realism-snapshots/soil/v4-root-detail-soil-compare.png)。
+
 ## 4. 构建与运行
 
 沿用主 README：VS2026 生成器已在本机验证——
@@ -226,4 +250,4 @@ cmake --build build/vs2026-x64 --config Release --target LSystemTree --parallel
 
 ---
 
-*本文档随 `feature/realistic-texture` 分支维护；既有改造与新增风效果、落叶效果均做了编译与启动冒烟验证。*
+*本文档随 `feature/improve-grass` 分支维护；既有改造与新增风效果、落叶效果、树根土壤圈均做了编译与启动冒烟验证。*
