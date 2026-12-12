@@ -184,8 +184,10 @@ albedo *= mix(vec3(1.0), jitterTint, uColorJitter);
 ## 3.7 落叶效果（新增）
 
 - 面板 **Wind → Wind speed** 大于 0 时，树冠开始飘落 **落叶**：**落量随风速增大**
-  （每秒约 `kSpawnRate × 风速` 片，`kSpawnRate = 2.5`），风速 0 不生成；
+  （每秒约 `kSpawnRate × 风速 × leafFactor` 片，`kSpawnRate = 2.5`），风速 0 不生成；
   已落下的叶子会继续飘完再停，拖动滑块即时生效、不重建树。
+- **季节联动（冬季停止）**：落量再乘 **`leafFactor`（落叶强度倍率）= 1 − 冬季权重**
+  （见 3.8）——冬天树上 `leafDensity=0` 无叶可落，落叶不再生成；秋→冬过渡期平滑递减。
 - 物理：CPU 粒子系统（`Code/src/FallingLeaves.cpp`，最多 800 片活跃，开销可忽略），
   逐帧半隐式欧拉积分——
   - **重力 + 二次空气阻力**：`vy -= (g + k·vy·|vy|)·dt`，终端速度约 2.2 单位/s（真实落叶的缓慢下落，而非自由落体）；
@@ -199,12 +201,28 @@ albedo *= mix(vec3(1.0), jitterTint, uColorJitter);
 - 渲染：复用 `leafShader` 的实例布局（`leaf.vert` 挂 `uFalling=1` 走 **billboard** 分支，
   落叶始终面向相机并随相机转身），季节着色与树冠一致——秋天掉的就是秋色叶。
   树冠叶密度裁剪对落叶不生效（`uLeafDensity` 置 1），保证一直可见。
-- 已知取舍：落叶不参与 shadow pass（不投阴影，接受树影）；冬天 `leafDensity=0`
-  树冠无叶时落叶仍会飘落（视觉上仍合理：冬风吹落最后一批）。
+- 已知取舍：落叶不参与 shadow pass（不投阴影，接受树影）。
 - 可复现验证：`Release\LSystemTree.exe --capture-review Demo/realism-snapshots/fall-8 --wind 8`
   （capture 固定模拟时钟 + 同风速同种子，可复现同一串落叶）；对比图见
   [树根特写落叶对比](Demo/realism-snapshots/fall/v4-root-detail-fall-compare.png) 与
   [满树落叶对比](Demo/realism-snapshots/fall/v4-seed-1234-leaves-fall-compare.png)。
+
+## 3.8 冬季落叶修复（fix/winter-falling-leaves）
+
+- **问题**：冬天 `Season::leafDensity = 0`，树上叶子被 `uLeafDensity` 裁光；
+  但落叶粒子系统只按风速生成（`kSpawnRate × windSpeed`），不带季节概念——
+  雪景中树冠光秃秃却还在不断掉叶子。
+- **修复**：给 `FallingLeaves::update()` / `spawn()` 增加 **`leafFactor`（落叶强度倍率，
+  0~1，默认 1.0）** 参数；生成率改为 `kSpawnRate × windSpeed × leafFactor`，
+  `leafFactor <= 0.01` 时直接不生成新落叶。
+- **接线**：`WindowsApp.cpp` 三处 `falling_.update(...)` 调用均传第 6 参
+  `1.0f - winterWeight()`（复用既有冬季权重函数）——秋季→冬季过渡期落叶量平滑衰减，
+  纯冬季 = 0；已落下的叶子会继续飘完落地再回收，不突兀消失。
+- **改动文件**：`Code/include/FallingLeaves.h`（update 签名 +
+  `leafFactor = 1.0f` 默认值）、`Code/src/FallingLeaves.cpp`（spawn 守卫与生成率）、
+  `Code/src/WindowsApp.cpp`（三处调用点）。
+- 验证：编译通过 + 启动冒烟正常；修复不改变 capture 复现性（capture 固定季节 1.0 /
+  夏季，`1 − winterWeight = 1`，落叶序列与修复前一致）。
 
 ## 4. 构建与运行
 
@@ -226,4 +244,4 @@ cmake --build build/vs2026-x64 --config Release --target LSystemTree --parallel
 
 ---
 
-*本文档随 `feature/realistic-texture` 分支维护；既有改造与新增风效果、落叶效果均做了编译与启动冒烟验证。*
+*本文档随 `fix/winter-falling-leaves` 分支维护；冬季落叶修复（§3.8）已编译并通过启动冒烟验证。*
