@@ -75,8 +75,7 @@ private:
     float     windTime_  = 0.0f;   // 风动画时间（每帧取 glfwGetTime）
     FallingLeaves falling_;        // 落叶粒子系统（量随风速，物理下落）
     float soilRadius_  = 2.0f;   // 树根土壤圈半径（米）
-    float soilFeather_ = 0.35f;  // 土壤圈边缘过渡宽度（0~1）
-    float soilBump_    = 0.45f;  // 土壤颗粒法线强度（0 = 关闭）
+    float soilFeather_ = 0.12f;  // 土壤圈边缘过渡宽度（0~1，默认窄边不留绿雾）
 
     Shader    snowShader_;         // 降雪粒子（冬季）
     Snow      snow_;

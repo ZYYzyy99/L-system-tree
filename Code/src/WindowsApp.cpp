@@ -155,7 +155,7 @@ void WindowsApp::run() {
                                     showLeaves_, resetView, screenshot_,
                                     tree_.branchCount(), tree_.leafCount(), fps_,
                                     windSpeed_, falling_.count(),
-                                    soilRadius_, soilFeather_, soilBump_);
+                                    soilRadius_, soilFeather_);
         if (dirty) tree_.rebuild(params_);
         if (resetView) resetComparisonView();
 
@@ -215,7 +215,7 @@ bool WindowsApp::captureReview(const std::string& directory) {
             ui_.draw(params_,season_,shadows_,showLeaves_,view,screenshot,
                      tree_.branchCount(),tree_.leafCount(),fps_,
                      windSpeed_,falling_.count(),
-                     soilRadius_,soilFeather_,soilBump_);
+                     soilRadius_,soilFeather_);
             fallSimTime_ += 0.34f;              // 落叶固定推进（与风时间一致，可复现）
             falling_.update(0.34f, fallSimTime_, windSpeed_, kWindDir, 0.0f);
             render(); ui_.endFrame();
@@ -407,7 +407,6 @@ void WindowsApp::render() {
     meshShader_.set("uSoilRadius", soilRadius_);                  // 树根土壤圈
     meshShader_.set("uSoilColor", glm::vec3(0.34f, 0.26f, 0.18f));   // 明亮裸土棕（避免暗成黑斑）
     meshShader_.set("uSoilFeather", soilFeather_);
-    meshShader_.set("uSoilBump", soilBump_);
     ground_.bindTexture(0);
     ground_.bindTexture(1);
     ground_.draw();

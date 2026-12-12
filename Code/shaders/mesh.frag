@@ -39,7 +39,6 @@ uniform vec3  uTreePos;        // 树根世界位置（土壤圈圆心）
 uniform float uSoilRadius;     // 树根土壤圈半径（米，0 = 关闭）
 uniform vec3  uSoilColor;      // 树根附近裸土颜色
 uniform float uSoilFeather;    // 土壤圈边缘过渡宽度（0~1，越大过渡越宽）
-uniform float uSoilBump;       // 土壤颗粒法线强度（0 = 关闭）
 
 // ---- 地表斑块噪声：让裸土/积雪成片覆盖，而不是整体调色 ----
 float hash21(vec2 p) {
@@ -110,7 +109,8 @@ float shadowFactor(vec3 N) {
 // ---- 由屏幕空间导数重建 TBN，把切线空间法线贴图转回世界空间 ----
 // 让树皮拥有真实的沟壑凹凸，而无需增加网格面数
 vec3 appliedNormal(vec3 N) {
-    if (uUseNormalMap == 1) {
+    if (uUseNormalMap != 1) return N;   // 地面不做屏幕空间浮雕：低频率高度场经 dFdx 会形成棱角分明的明暗斑块
+
     vec3 dp1 = dFdx(vWorldPos);
     vec3 dp2 = dFdy(vWorldPos);
     vec2 duv1 = dFdx(vUV);
@@ -128,22 +128,6 @@ vec3 appliedNormal(vec3 N) {
     vec3 n = normalize(mix(nA, nB, uBlend));
     n = normalize(tbn * n);
     return dot(n, N) < 0.0 ? N : n;   // 防翻转保护
-    }
-
-    // 地面：树根土壤圈内做颗粒微起伏（屏幕导数法线，让泥土有质感）
-    if (uSoilRadius <= 0.001 || uSoilBump <= 0.001) return N;
-    vec2 wp = vWorldPos.xz;
-    float dRoot = length(wp - uTreePos.xz);
-    if (dRoot > uSoilRadius) return N;
-
-    float g1 = vnoise(wp * 3.0 + 17.3);
-    float g2 = vnoise(wp * 7.5 + 91.7);
-    float g3 = vnoise(wp * 13.0 + 5.3);
-    float h  = (g1 * 0.55 + g2 * 0.30 + g3 * 0.15) * uSoilBump;
-    vec3 n = normalize(vec3(-dFdx(h), -dFdy(h), 1.0));
-    n.z = max(n.z, 0.60);              // 限制倾角：颗粒只做柔和明暗，背光面不整块变黑
-    n = normalize(n);
-    return dot(n, N) < 0.0 ? N : n;
 }
 
 void main() {
@@ -160,7 +144,9 @@ void main() {
     float soilMask = (uSoilRadius > 0.001)
         ? 1.0 - smoothstep(uSoilRadius * (1.0 - uSoilFeather), uSoilRadius, dRoot)
         : 0.0;
-    vec3 soil = uSoilColor * (0.95 + 0.10 * nFine);   // 纯棕色：±5% 微纹理，不留大尺度暗斑
+    // 纯棕色：只在 ~3cm 尺度留 ±1.5% 颗粒（肉眼是土质感的微噪点），
+    // 不再用 1m 尺度的高低起伏，避免土面出现迷彩状/棱角状花纹
+    vec3 soil = uSoilColor * (0.985 + 0.03 * vnoise(wp * 34.0 + 7.1));
     albedo = mix(albedo, soil, soilMask);
 
     // ② 地表季节覆盖：让裸土/积雪一片片长出来，交界处自然交错
@@ -193,6 +179,7 @@ void main() {
     vec3 ambient = uAmbient * albedo;
     vec3 diffuse = albedo * uLightColor * ndl * shadow;
     float spec   = pow(max(dot(N, H), 0.0), uShininess) * 0.12 * shadow * ndl;
+    spec *= (1.0 - soilMask);          // 土壤不反光：圈内去掉高光，避免土面出现浅灰亮斑
 
     vec3 color = ambient + diffuse + uLightColor * spec;
 

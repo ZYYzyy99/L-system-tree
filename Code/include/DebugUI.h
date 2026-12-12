@@ -18,8 +18,7 @@ public:
     bool draw(LSystemParams& params, SeasonCycle& season, bool& shadows,
               bool& showLeaves, bool& resetView, bool& screenshot,
               int branchCount, int leafCount, float fps, float& windSpeed,
-              int fallingCount, float& soilRadius, float& soilFeather,
-              float& soilBump);
+              int fallingCount, float& soilRadius, float& soilFeather);
     void endFrame();
 
     bool wantsMouse() const;

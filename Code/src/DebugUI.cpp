@@ -48,8 +48,7 @@ bool DebugUI::wantsMouse() const { return ImGui::GetIO().WantCaptureMouse; }
 bool DebugUI::draw(LSystemParams& p, SeasonCycle& season, bool& shadows,
                    bool& showLeaves, bool& resetView, bool& screenshot,
                    int branches, int leaves, float fps, float& windSpeed,
-                   int fallingCount, float& soilRadius, float& soilFeather,
-                   float& soilBump) {
+                   int fallingCount, float& soilRadius, float& soilFeather) {
     bool dirty = false;
 
     ImGui::SetNextWindowPos(ImVec2(12, 12), ImGuiCond_FirstUseEver);
@@ -100,7 +99,7 @@ bool DebugUI::draw(LSystemParams& p, SeasonCycle& season, bool& shadows,
             showLeaves = true;
             resetView = true;
             windSpeed = 0.0f;   // Wind 滑块一并归零
-            soilRadius = 2.0f; soilFeather = 0.35f; soilBump = 0.45f;   // Ground 滑块
+            soilRadius = 2.0f; soilFeather = 0.12f;   // Ground 滑块
             dirty = true;
         }
 
@@ -121,9 +120,7 @@ bool DebugUI::draw(LSystemParams& p, SeasonCycle& season, bool& shadows,
         ImGui::SliderFloat("Soil radius", &soilRadius, 0.0f, 8.0f, "%.1f m");
         ImGui::SetItemTooltip("Bare-soil circle around the tree base. 0 = off.");
         ImGui::SliderFloat("Soil feather", &soilFeather, 0.0f, 1.0f, "%.2f");
-        ImGui::SetItemTooltip("Width of the soft transition at the soil edge.");
-        ImGui::SliderFloat("Soil bump", &soilBump, 0.0f, 1.0f, "%.2f");
-        ImGui::SetItemTooltip("Grain micro-relief on the soil (screen-space normal). 0 = flat.");
+        ImGui::SetItemTooltip("Width of the soft transition at the soil edge (0.12 = crisp).");
         ImGui::PopItemWidth();
     }
 
