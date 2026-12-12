@@ -444,6 +444,7 @@ void WindowsApp::render() {
     }
 
     // 树干：两套树皮交叉淡入，叠加切线空间法线贴图增强沟壑立体感
+    meshShader_.use();   // 草地 pass 切换过程序，必须切回网格着色器
     barkTex_[iA].bind(0);
     barkTex_[iB].bind(1);
     barkNormalTex_[iA].bind(3);
