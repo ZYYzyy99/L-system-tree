@@ -78,7 +78,7 @@ private:
     FallingLeaves falling_;        // 落叶粒子系统（量随风速，物理下落）
     float soilRadius_  = 2.0f;   // 树根土壤圈半径（米）
     float soilFeather_ = 0.12f;  // 土壤圈边缘过渡宽度（0~1，默认窄边不留绿雾）
-    float grassDensity_ = 40.0f; // 土壤圈上的草密度（株/m²，0 = 关闭）
+    float grassDensity_ = 75.0f; // 土壤圈上的草密度（丛/m²，0 = 关闭）；每丛 5~8 片叶
     float grassHeight_  = 0.45f; // 草叶高度上限（米）；每株随机 [0.20, 上限]，不高不矮
     float lastGrassDensity_ = -1.0f, lastGrassHeight_ = -1.0f;
     float lastGrassRadius_  = -1.0f, lastGrassSeed_    = -1.0f;   // 重建去重
