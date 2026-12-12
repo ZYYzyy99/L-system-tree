@@ -3,6 +3,7 @@
 #include "Camera.h"
 #include "DebugUI.h"
 #include "FallingLeaves.h"
+#include "Grass.h"
 #include "Ground.h"
 #include "LSystem.h"
 #include "Season.h"
@@ -60,6 +61,7 @@ private:
     Shader skyShader_;
     Shader depthShader_;
     Shader depthLeafShader_;
+    Shader grassShader_;        // 土壤圈上的草
 
     std::array<Texture, 4> barkTex_;
     std::array<Texture, 4> barkNormalTex_;   // 树皮法线贴图（切线空间，与 barkTex 同参数）
@@ -76,6 +78,13 @@ private:
     float     windSpeed_ = 0.0f;   // 风速 (m/s)，UI Wind 滑块控制
     float     windTime_  = 0.0f;   // 风动画时间（每帧取 glfwGetTime）
     FallingLeaves falling_;        // 落叶粒子系统（量随风速，物理下落）
+    float soilRadius_  = 2.0f;   // 树根土壤圈半径（米）
+    float soilFeather_ = 0.12f;  // 土壤圈边缘过渡宽度（0~1，默认窄边不留绿雾）
+    float grassDensity_ = 75.0f; // 土壤圈上的草密度（丛/m²，0 = 关闭）；每丛 5~8 片叶
+    float grassHeight_  = 0.45f; // 草叶高度上限（米）；每株随机 [0.20, 上限]，不高不矮
+    float lastGrassDensity_ = -1.0f, lastGrassHeight_ = -1.0f;
+    float lastGrassRadius_  = -1.0f, lastGrassSeed_    = -1.0f;   // 重建去重
+    Grass grass_;              // 土壤圈上的草（实例化草叶）
 
     Sakura sakura_;
     Shader sakuraShader_;
@@ -83,7 +92,9 @@ private:
     Snow      snow_;
     float     snowIntensity_ = 0.0f;
     float     winterWeight() const;
+    float     summerWeight() const;   // 夏季草色更鲜绿
     float     autumnWeight() const;
+    void      buildGrass();   // (re)生成土壤圈草：密度/高度/半径/树种子变化时重建
     void      drawSnow(const glm::mat4& viewProj, const glm::mat4& view);
     float     fallSimTime_ = 3.7f; // 落叶模拟时钟：interactive 用真实时间，capture 固定可复现
 

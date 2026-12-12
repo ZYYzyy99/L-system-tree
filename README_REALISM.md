@@ -17,11 +17,13 @@
 | 着色 | 光照 / 阴影 / 法线 / 色调映射 | `Code/shaders/*.frag` |
 | 风 | GPU 顶点风场（枝干摇摆 + 每片叶子独立摇晃，滑块控制风速） | `Code/shaders/*.vert`, `WindowsApp.cpp` |
 | 落叶 | CPU 粒子物理（量随风速，重力+阻力+风场，billboard 渲染） | `Code/include/FallingLeaves.h`, `Code/src/FallingLeaves.cpp` |
+| 土壤 | 树根附近的裸土圈（GPU 着色，滑块控制半径/过渡） | `Code/shaders/mesh.frag` |
 | 组装 | 窗口、帧循环、四季、绘制调度 | `Code/src/WindowsApp.cpp`, `Code/include/WindowsApp.h` |
 
 本次四条改造分别落在 **着色**（① tone mapping）、**贴图**（② 写实纹理）、
 **着色+贴图**（③ 叶片 SSS/抖动）、**网格**（④ 曲面细分）。见第 1~4 节。
-此后又新增 **风效果**（⑤ GPU 顶点风场，见 3.6 节）与 **落叶效果**（⑥ 随风量物理飘落，见 3.7 节）。
+此后又新增 **风效果**（⑤ GPU 顶点风场，见 3.6 节）、**落叶效果**（⑥ 随风量物理飘落，见 3.7 节）
+与 **树根土壤圈**（⑦ 树根附近呈现裸土，见 3.8 节）。
 
 ---
 
@@ -141,6 +143,8 @@ albedo *= mix(vec3(1.0), jitterTint, uColorJitter);
 | `strength = 2.2` | 树皮法线凹凸强度 | `ProcTex.cpp::barkNormal()` |
 | `bake 尺寸 512` | 树皮/法线贴图分辨率 | `WindowsApp::init()` |
 | `kSpawnRate = 2.5` | 每秒落叶数 = kSpawnRate × 风速（量随风速增大） | `FallingLeaves.cpp` 常量 |
+| `soilRadius = 2.0` | 树根土壤圈半径（米，0 = 关闭） | `WindowsApp.h` 默认 + `DebugUI.cpp` Ground 面板 |
+| `soilFeather = 0.12` | 土壤圈边缘软过渡宽度（0~1，默认窄边） | 同上 |
 
 ---
 
@@ -206,6 +210,89 @@ albedo *= mix(vec3(1.0), jitterTint, uColorJitter);
   [树根特写落叶对比](Demo/realism-snapshots/fall/v4-root-detail-fall-compare.png) 与
   [满树落叶对比](Demo/realism-snapshots/fall/v4-seed-1234-leaves-fall-compare.png)。
 
+## 3.8 树根土壤圈（新增）
+
+- 面板 Ground → **Soil radius / Soil feather** 两个滑块：
+  树根附近的地面呈现一片**干净裸土**（带深棕/浅棕色块，模仿真实土壤），
+  中心全土、外缘窄边向草地软过渡；拖动即时生效、不重建树（全部在 GPU 片元着色器完成）。
+- 原理（`Code/shaders/mesh.frag`）：
+  - 树根画在原点（`uTreePos=(0,0,0)`），以它为圆心按距离平滑掏土：
+    `soilMask = 1 - smoothstep(radius·(1-feather), radius, |xz-树根|)`——
+    `soilRadius` 定圆大小、`soilFeather` 定边缘过渡宽度；
+  - **花纹修复（本版本）**：早期版本在圈内叠加了两层「质感」——1m 尺度的 ±5% 土色调制，
+    以及 `appliedNormal()` 里用 3 层低频世界噪声（频率 3.0/7.5/13.0）×`uSoilBump` 做屏幕空间导数法线。
+    屏幕空间导数对低频高度场只按 2×2 像素取常值，会形成**棱角分明的灰/橄榄色斑块与灰色条带**
+    （与用户截图里的「浅灰色斑块」一致）。现在：**移除地面屏幕空间浮雕**（`appliedNormal()` 只服务树皮法线贴图）、
+    土色改为**均匀棕**只留 ~3cm 尺度 ±1.5% 颗粒（`vnoise(wp*34)`，是土质感的微噪点、不成片），
+    默认 `soilFeather` 0.35→**0.12**（边缘过渡缩到约 0.24m 窄带，避免大范围把草地绿混进土面），
+    并对土壤圈内**关掉镜面高光**（`spec *= 1-soilMask`：土不反光，不出现浅灰亮斑）。
+  - **深浅色块（模仿真实土壤）**：在干净的棕底上叠加 ~0.3~0.4m 尺度的低频平滑噪声色块
+    （`fbm2(wp*2.6)/0.875` 主块 + `vnoise(wp*7.9)` 次块，`smoothstep` 拉开明暗），
+    深块乘 `(0.80,0.72,0.60)` 偏暗红棕、浅块乘 `(1.15,1.10,1.02)` 偏亮沙色；
+    色块只改变明暗和微偏色、始终 R>G>B 保持棕色域，不产生绿/灰斑；3cm 细颗粒保留。
+- uniform：`uTreePos`、`uSoilRadius`（默认 **2.0 m**，小范围土盘）、`uSoilColor{0.34,0.26,0.18}`（明亮裸土棕）、`uSoilFeather`（默认 **0.12**）。
+  - **纯棕色 + 无黑色条纹**：土色不做 1m 尺度调制，只留细颗粒；并且**土壤圈内豁免接收树影**——豁免与土壤边缘渐变（feather）解耦，
+    独立用极窄过渡：`shadeExempt = 1 - smoothstep(radius, radius+0.05, |xz-树根|)`，
+    圈内 100% 无影（纯棕不受干扰）、圈外 0.05m 内瞬间回到真实树影。
+    避免早期「豁免随 feather 在 1.3~2.0m 渐入」造成的**与土壤层同心的灰色条带圆**。
+- 可复现验证：capture 同相机截帧，v4 树根特写棕色区平均亮度 139、**无任何 <62 的暗像素**
+  （最暗 69.7，黑色条纹与黑斑均消除）；
+  远景帧树根处呈现一小圈土棕（约 170px 半径），整体协调；
+  窄过渡版验证：土壤圈内暗像素占比 **0.22%~1.98%**（完全干净），圈外树影在 2m 边界外
+  即刻出现，无同心灰色条带圆。
+  花纹修复验证（同相机 v4 树根特写，圈内像素、排除树干与圈外草地）：空间标准差
+  **luma_std 17.35 → 2.29（降为 1/7.6）**、量化色 **110 → 25 种**、每通道标准差降到 ~2，
+  土面由「卡其底+橄榄/灰斑」变为单一均匀棕；对照图
+  [before/after/差异三连](Demo/realism-snapshots/soil/v4-soil-clean-compare.png)。
+  深浅色块验证（同相机、同像素掩码）：luma_std **2.29 → 6.71**、量化色 **25 → 58 种**，
+  深棕块约占 **34.7%**、浅棕块 **34.3%**（亮暗相当、分布自然），灰像素与绿偏色均为 **0%**，
+  仍是纯净棕色调；对照图
+  [均匀棕 vs 深浅色块 before/after/差异](Demo/realism-snapshots/soil/v4-soil-patches-compare.png)。
+  A/B 归因（只把低频屏幕空间浮雕临时加回、其余保持修复后状态）：圈内 luma_std 立刻回到
+  **16.90**（≈修复前 17.35），且明暗块呈棱角分明的迷彩状——确认花纹就是该浮雕造成的，与土色/过渡无关。
+  历史对比图：[树根特写 4m 版 before/after/差异](Demo/realism-snapshots/soil/v4-root-detail-soil-compare.png)、
+  [黑斑修复三连图](Demo/realism-snapshots/soil/v4-root-detail-soil-fix-compare.png)、
+  [2m 版效果（特写+远景）](Demo/realism-snapshots/soil/v4-soil-2m-view.png)、
+  [窄过渡版（特写+远景，黄圈=豁免圆）](Demo/realism-snapshots/soil/v4-soil-narrow-transition.png)、
+  [无花纹前后对比（before/after/差异）](Demo/realism-snapshots/soil/v4-soil-clean-compare.png)。
+
+## 3.9 土壤圈上的草（新增）
+
+- 面板 Ground → **Grass density / Grass height** 两个滑块：
+  - 在土壤盘**环形区域**（树干底座 r=0.38m 内留空、外接土壤半径）随机长出草，
+    密度默认 **75 丛/m²**（滑块 0~120，每丛 5~8 片叶，默认约 5500 片实例）、高度 **0.20 ~ 0.45 m** 之间随机（既不太高遮住树基、也不太矮看不见）；
+    拖动滑块或改土壤半径即时生效（重建判定：密度/高度/土壤半径/树种子任一变化才重建 GPU 实例，否则每帧零开销）。
+- 实现（升级为丛生多叶 + 阴影接收，仍是那 4 个文件）：
+  - `Code/include/Grass.h` + `Code/src/Grass.cpp`：每**丛** = 5~8 片薄片四边形（共享 4 顶点 6 索引网格），
+    `mt19937` 固定种子在环形面积上均匀撒丛点（面积加权 `r=sqrt(rInner^2+u*(rOuter^2-rInner^2))`），
+    每丛随机：基准高度、**扇形张角**（0.55~1.30 rad）、中轴朝向；丛内每片叶再随机：相对角度、宽度（0.020~0.040m）、种子；
+    **中间高、外圈矮**（1-0.38*|偏离|）形成真实草墩轮廓；实例缓冲 7 float/片：`aInstPos`(3) + `aInstParams`(4: h,w,seed,朝向角)，`divisor=1` 实例化。
+  - `Code/shaders/grass.vert`：叶片沿 `t=aCorner.y`（0=根、1=尖）由底部向上生长，**尖端收窄**（叶宽乘 1.0->0.10），
+    每片沿**自己的朝向角** a 水平展开（`dir=(cos a,0,sin a)`，不再 billboard：各朝向交叉更有体量感），
+    二次曲线**自然弯垂**（`bend=t^2*droop*h`，droop 由种子导出 0.18~0.56），
+    风：**双频**（主横摆 sin(2t+φ) + 次级颤振 sin(3.3t+5a)）随叶高放大，再加**风向整体压弯**（windBend*t^2*h），风速线性上限 8m/s；
+    输出 `vWorld` / `vLightSpacePos` 供片元做阴影接收。
+  - `Code/shaders/grass.frag`：每片颜色 = 基底绿 *(0.60+0.30*vSeed)（整体调深） + 黄绿偏色（种子 0.42~0.85、权重 0.55）+ 少量枯黄叶
+    （种子>0.86 向土黄 mix 0.35）+ **叶尖晒黄、叶根略暗** 渐变（`smoothstep(0.55,1.0,uv.y)*(1.06,1.00,0.86)` 权重 0.45 等）；
+    **PCF 软阴影接收**（与 leaf.frag 同款：uShadowMap=2、9 点采样、bias 修正）——树冠影下草明暗有层次；
+    光照 `N=(0,1,0)` 全漫反射，整体调深倍率 `*=0.88`；**色彩分级与树冠/土壤同一流水线**：ACES 色调映射 -> gamma -> 饱和度 1.20。
+- 草地**地面质感**优化（mesh.frag 地面分支，uUseNormalMap=0；树干分支不受影响）：
+  - **① UV 低频扰动**：采样坐标加 ±0.03 格（约 ±12cm）低频噪声抖动，打散 4m 平铺网格的直线重复感；
+  - **② 草色斑驳**：世界坐标约 1m 尺度噪声（0.94+0.12*fbm2(wp*1.05+3.7)/0.875），形成草色深浅不一的草丛团；
+  - **③ 远处纯绿**：相机水平距离 >16m 开始平滑过渡、>48m 完全渲染成本贴图最高 mip 平均色（textureLod(...,9.0)，季节 tint 一致）——远景不再有平铺重复与摩尔纹，雾照常叠加；
+  - 参数在 WindowsApp.cpp 地面 pass 硬化：uGrassFadeStart=16.0f / uGrassFadeEnd=48.0f。
+- 接线：`WindowsApp.h/.cpp`：`grassShader_` 载入、`grass_.build()` 懒重建并缓存上一次参数；
+  render() 中在地面之后、树干之前加一道草 pass（双面渲染 `glDisable(GL_CULL_FACE)`）；
+  冬季门控 `winter<0.55`（雪盖后不再画草）；`uGrassColor = mix(鲜绿, 枯黄, 秋衰)` 随季节在绿->黄间过渡；
+   **夏季鲜绿增强**：`summerWeight()`（春→夏/夏→秋线性过渡，纯夏=1）乘 `(0.92,1.12,0.86)`——提 G、收敛 R/B，其他季节不变。
+- 可复现验证（capture 同相机同 seed A/B，旧单片草 vs 新丛生草，土壤盘内像素排除树干）：
+  - 地面质感验证：远景地面行（相机约 22~60m 处）亮度方差 PRE->NEW **降 2~5%**（远景被抹平为均匀草绿）、色相 159.5° 不变（仍是绿不是灰/棕）、近景地面统计不变（±0.3%）；土壤盘特写 green 68.71%->68.71%、亮度均值 0.6274 不变——**土壤圈零回归**；整帧无黑像素；
+  - 地面质感对照图 [旧 / 新 / 差异三连（3 个相机位）](Demo/realism-snapshots/soil/v4-grass-quality-compare.png)；
+  盘内草覆盖 **47.5% -> 71.2%**（土壤露出 50.4% -> 25.2%）——数量明显更多，且土壤斑点仍可见；
+  草只长在土壤盘内（盘外对照无新增绿色）；构建 EXITCODE=0、capture 25 文件、启动冒烟通过；
+   夏季增强验证（同 exe 同 seed 前后）：草像素饱和度 0.452 -> 0.493、色相 90.8° -> 92.3°、G-R 差距 +16%；
+  对照图 [旧单片草 / 新丛生草 / 差异三连](Demo/realism-snapshots/soil/v4-grass-tuft-compare.png)。
+
 ## 4. 构建与运行
 
 沿用主 README：VS2026 生成器已在本机验证——
@@ -226,4 +313,4 @@ cmake --build build/vs2026-x64 --config Release --target LSystemTree --parallel
 
 ---
 
-*本文档随 `feature/realistic-texture` 分支维护；既有改造与新增风效果、落叶效果均做了编译与启动冒烟验证。*
+*本文档随 `feature/improve-grass` 分支维护；既有改造与新增风效果、落叶效果、树根土壤圈均做了编译与启动冒烟验证。*

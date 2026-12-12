@@ -88,6 +88,7 @@ bool WindowsApp::init(const char* title, int width, int height, bool visible) {
     if (!depthShader_.loadFromFile(assetPath("shaders/depth.vert"), assetPath("shaders/depth.frag"), "depth")) return false;
     if (!depthLeafShader_.loadFromFile(assetPath("shaders/depth_leaf.vert"), assetPath("shaders/depth_leaf.frag"), "depth_leaf")) return false;
     if (!snowShader_.loadFromFile(assetPath("shaders/snow.vert"), assetPath("shaders/snow.frag"), "snow")) return false;
+    if (!grassShader_.loadFromFile(assetPath("shaders/grass.vert"), assetPath("shaders/grass.frag"), "grass")) return false;
 
     if (!sakuraShader_.loadFromFile(assetPath("shaders/sakura.vert"), assetPath("shaders/sakura.frag"), "sakura")) return false;
     sakura_.init();
@@ -109,6 +110,7 @@ bool WindowsApp::init(const char* title, int width, int height, bool visible) {
     std::printf("[Tree] branches=%d leaves=%d\n", tree_.branchCount(), tree_.leafCount());
     falling_.init(&tree_.leafSites());   // 落叶出生点：从树冠真实叶片位置采样
     snow_.init(5000);                    // 降雪粒子（冬季才可见）
+    buildGrass();                        // 土壤圈上的草（固定种子，capture 可复现）
 
     resetComparisonView();
 
@@ -164,12 +166,15 @@ void WindowsApp::run() {
         const bool dirty = ui_.draw(params_, season_, shadows_,
                                     showLeaves_, resetView, screenshot_,
                                     tree_.branchCount(), tree_.leafCount(), fps_,
-                                    windSpeed_, params_.sakura ? sakura_.airborne() : falling_.count());
+                                    windSpeed_, params_.sakura ? sakura_.airborne() : falling_.count(),
+                                    soilRadius_, soilFeather_,
+                                    grassDensity_, grassHeight_);
         if (dirty) {
             tree_.rebuild(params_);
             falling_.reset(params_.seed);
             if (params_.sakura) sakura_.rebuild(tree_.leafSites(), params_.seed);
         }
+        buildGrass();   // 草密度/高度/土壤半径/树种子变化时自动重建
         if (resetView) resetComparisonView();
 
         season_.update(dt);
@@ -271,7 +276,9 @@ bool WindowsApp::captureReview(const std::string& directory) {
             bool view=false,screenshot=false;
             ui_.draw(params_,season_,shadows_,showLeaves_,view,screenshot,
                      tree_.branchCount(),tree_.leafCount(),fps_,
-                     windSpeed_,falling_.count());
+                     windSpeed_,falling_.count(),
+                     soilRadius_,soilFeather_,
+                     grassDensity_,grassHeight_);
             fallSimTime_ += 0.34f;              // 落叶固定推进（与风时间一致，可复现）
             falling_.update(0.34f, fallSimTime_, windSpeed_, kWindDir, 0.0f);
             render(); ui_.endFrame();
@@ -394,6 +401,14 @@ void WindowsApp::shadowPass(const glm::mat4& lightMat, const SeasonLook& look, i
     glEnable(GL_CULL_FACE);
 }
 
+// 土壤圈上的草：密度/高度/半径/树种子变化时才重建（实例化，代价低）
+void WindowsApp::buildGrass() {
+    const float d = grassDensity_, h = grassHeight_, r = soilRadius_, s = (float)params_.seed;
+    if (d == lastGrassDensity_ && h == lastGrassHeight_ && r == lastGrassRadius_ && s == lastGrassSeed_) return;
+    lastGrassDensity_ = d; lastGrassHeight_ = h; lastGrassRadius_ = r; lastGrassSeed_ = s;
+    grass_.build(r, h, (int)d, params_.seed);
+}
+
 void WindowsApp::render() {
     int fbW = 0, fbH = 0;
     glfwGetFramebufferSize(window_, &fbW, &fbH);
@@ -417,6 +432,7 @@ void WindowsApp::render() {
     const float autumn    = autumnWeight();
     const float dirtBase  = (autumn > winter * 0.85f) ? autumn : winter * 0.85f;
     const float dirtCover = glm::smoothstep(0.00f, 0.55f, dirtBase);
+    const float summer     = summerWeight();   // 1=纯夏季：草色更鲜绿
 
     const float aspect = (float)fbW / (float)fbH;
     const glm::mat4 proj = camera_.projection(aspect);
@@ -471,13 +487,40 @@ void WindowsApp::render() {
     meshShader_.set("uRootRadius", rootRadius);
     meshShader_.set("uDirtAmount", dirtCover);                 // 秋季裸土
     meshShader_.set("uDirtColor", glm::vec3(0.18f, 0.14f, 0.11f));
+    meshShader_.set("uTreePos", glm::vec3(0.0f));                 // 树根位于原点
+    meshShader_.set("uSoilRadius", soilRadius_);                  // 树根土壤圈
+    meshShader_.set("uSoilColor", glm::vec3(0.34f, 0.26f, 0.18f));   // 明亮裸土棕（避免暗成黑斑）
+    meshShader_.set("uSoilFeather", soilFeather_);
+    meshShader_.set("uGrassFadeStart", 16.0f);   // 远处草地纯绿：16m 开始过渡
+    meshShader_.set("uGrassFadeEnd", 48.0f);   // 48m 完全纯绿（消除远景摩尔纹/重复）
     ground_.bindTexture(0);
     ground_.bindTexture(1);
     ground_.draw();
     meshShader_.set("uSnowAmount", 0.0f);                      // 树干/树枝不积雪
     meshShader_.set("uDirtAmount", 0.0f);
 
+    // 树根土壤圈上的草：随机高度的草叶（冬季被雪盖住不画）
+    if (winter < 0.55f && !grass_.empty()) {
+        grassShader_.use();
+        applyLighting(grassShader_, look, lightMat);
+        grassShader_.set("uViewProj", vp);
+        grassShader_.set("uCameraPos", camera_.position());
+        grassShader_.set("uWindDir", kWindDir);
+        grassShader_.set("uWindSpeed", windSpeed_);
+        grassShader_.set("uTime", windTime_);
+        const glm::vec3 grassGreen(0.34f, 0.52f, 0.22f);      // 夏季鲜绿
+        const glm::vec3 grassDry(0.38f, 0.33f, 0.17f);        // 秋季枯黄
+        const glm::vec3 grassSummerBoost(0.92f, 1.12f, 0.86f); // 夏季鲜绿增强：提 G、收敛 R/B
+    grassShader_.set("uGrassColor",
+                     glm::mix(grassGreen, grassDry, dirtCover) * look.groundTint *
+                     glm::mix(glm::vec3(1.0f), grassSummerBoost, summer));
+        glDisable(GL_CULL_FACE);      // 薄草片双面渲染（背面不剔除）
+        grass_.drawInstanced();
+        glEnable(GL_CULL_FACE);
+    }
+
     // 树干：两套树皮交叉淡入，叠加切线空间法线贴图增强沟壑立体感
+    meshShader_.use();   // 草地 pass 切换过程序，必须切回网格着色器
     barkTex_[iA].bind(0);
     barkTex_[iB].bind(1);
     barkNormalTex_[iA].bind(3);
@@ -548,6 +591,16 @@ float WindowsApp::winterWeight() const {
     const float b = season_.blend();
     if (iA == 3) return 1.0f - b;   // 冬 -> 春
     if (iB == 3) return b;          // 秋 -> 冬
+    return 0.0f;
+}
+
+// 夏季权重：0=非夏季，1=纯夏季（用于草色更鲜绿）
+float WindowsApp::summerWeight() const {
+    const int iA = season_.indexA();
+    const int iB = season_.indexB();
+    const float b = season_.blend();
+    if (iA == 1) return 1.0f - b;   // 夏 -> 秋
+    if (iB == 1) return b;          // 春 -> 夏
     return 0.0f;
 }
 

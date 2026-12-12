@@ -48,7 +48,8 @@ bool DebugUI::wantsMouse() const { return ImGui::GetIO().WantCaptureMouse; }
 bool DebugUI::draw(LSystemParams& p, SeasonCycle& season, bool& shadows,
                    bool& showLeaves, bool& resetView, bool& screenshot,
                    int branches, int leaves, float fps, float& windSpeed,
-                   int fallingCount) {
+                   int fallingCount, float& soilRadius, float& soilFeather,
+                   float& grassDensity, float& grassHeight) {
     bool dirty = false;
 
     ImGui::SetNextWindowPos(ImVec2(12, 12), ImGuiCond_FirstUseEver);
@@ -112,6 +113,8 @@ bool DebugUI::draw(LSystemParams& p, SeasonCycle& season, bool& shadows,
             showLeaves = true;
             resetView = true;
             windSpeed = 0.0f;   // Wind 滑块一并归零
+            soilRadius = 2.0f; soilFeather = 0.12f;
+            grassDensity = 40.0f; grassHeight = 0.45f;   // Ground 滑块
             dirty = true;
         }
 
@@ -124,6 +127,19 @@ bool DebugUI::draw(LSystemParams& p, SeasonCycle& season, bool& shadows,
         ImGui::PushItemWidth(180.0f);
         ImGui::SliderFloat("Wind speed", &windSpeed, 0.0f, 12.0f, "%.1f m/s");
         ImGui::SetItemTooltip("Wind strength: branches sway and leaves flutter. 0 = calm.");
+        ImGui::PopItemWidth();
+    }
+
+    if (ImGui::CollapsingHeader("Ground")) {
+        ImGui::PushItemWidth(180.0f);
+        ImGui::SliderFloat("Soil radius", &soilRadius, 0.0f, 8.0f, "%.1f m");
+        ImGui::SetItemTooltip("Bare-soil circle around the tree base. 0 = off.");
+        ImGui::SliderFloat("Soil feather", &soilFeather, 0.0f, 1.0f, "%.2f");
+        ImGui::SetItemTooltip("Width of the soft transition at the soil edge (0.12 = crisp).");
+        ImGui::SliderFloat("Grass density", &grassDensity, 0.0f, 120.0f, "%.0f /m²");
+        ImGui::SetItemTooltip("Grass tufts on the soil disc. 0 = off.");
+        ImGui::SliderFloat("Grass height", &grassHeight, 0.10f, 0.80f, "%.2f m");
+        ImGui::SetItemTooltip("Max blade height; each blade is random between 0.20 m and this.");
         ImGui::PopItemWidth();
     }
 
