@@ -143,7 +143,7 @@ albedo *= mix(vec3(1.0), jitterTint, uColorJitter);
 | `strength = 2.2` | 树皮法线凹凸强度 | `ProcTex.cpp::barkNormal()` |
 | `bake 尺寸 512` | 树皮/法线贴图分辨率 | `WindowsApp::init()` |
 | `kSpawnRate = 2.5` | 每秒落叶数 = kSpawnRate × 风速（量随风速增大） | `FallingLeaves.cpp` 常量 |
-| `soilRadius = 4.0` | 树根土壤圈半径（米，0 = 关闭） | `WindowsApp.h` 默认 + `DebugUI.cpp` Ground 面板 |
+| `soilRadius = 2.0` | 树根土壤圈半径（米，0 = 关闭） | `WindowsApp.h` 默认 + `DebugUI.cpp` Ground 面板 |
 | `soilFeather = 0.35` | 土壤圈边缘软过渡宽度（0~1） | 同上 |
 | `soilBump = 0.45` | 土壤颗粒感法线强度（0 = 平坦） | 同上 |
 
@@ -224,16 +224,16 @@ albedo *= mix(vec3(1.0), jitterTint, uColorJitter);
   - **颗粒感**：`appliedNormal()` 新增地面分支——土壤圈内用 3 层世界坐标噪声叠加
     （`vnoise` 频率 3.0 / 7.5 / 13.0 加权 0.55/0.30/0.15）× `uSoilBump` 做屏幕导数法线
     （`dFdx/dFdy` 求坡度），让泥土有真实微起伏；圈外或 `uSoilBump=0` 自动退回平坦法线。
-- uniform：`uTreePos`、`uSoilRadius`、`uSoilColor{0.34,0.26,0.18}`（明亮裸土棕）、`uSoilFeather`、`uSoilBump`。
-  - **防黑斑**：土色经过两次提亮保护——颜色本身为亮棕（线性 0.34,0.26,0.18），碎斑调制下限 0.90
-    （`0.90 + 0.25·nFine`），颗粒法线倾角钳制 `z ≥ 0.60`（背光面只柔和变暗、不整块变黑）。
-- 可复现验证：capture 同相机 before/after（`_cap_soil_before` vs `_cap_soil_after`），
-  v4 树根特写帧 **meanΔ=18.1、43.5% 像素明显变化**（土壤圈强烈可见）；
-  远景帧约 8.5% 微变（不影响整体场景）；对比图见
-  [树根特写 before/after/差异](Demo/realism-snapshots/soil/v4-root-detail-soil-compare.png)。
-  **黑斑修复后**：土壤圈内 luma<62 暗像素从 13.7% 降到 **0.00%**、最暗像素 44.7→67.3
-  （中心区整体变亮、无黑色斑点），修复前后对比见
-  [修复前后三连图](Demo/realism-snapshots/soil/v4-root-detail-soil-fix-compare.png)。
+- uniform：`uTreePos`、`uSoilRadius`（默认 **2.0 m**，小范围土盘）、`uSoilColor{0.34,0.26,0.18}`（明亮裸土棕）、`uSoilFeather`、`uSoilBump`。
+  - **纯棕色 + 无黑色条纹**：土色只带 ±5% 微纹理（`0.95 + 0.10·nFine`）；颗粒法线倾角钳制
+    `z ≥ 0.60`；并且**土壤圈内豁免接收树影**（`shadow = mix(shadow, 1.0, soilMask)`）——
+    树干/树枝投影不再在土壤上留下黑色条纹，土盘始终是干净的棕色。
+- 可复现验证：capture 同相机截帧，v4 树根特写棕色区平均亮度 139、**无任何 <62 的暗像素**
+  （最暗 69.7，黑色条纹与黑斑均消除），亮度标准差约 21（仅光源方位与颗粒微起伏）；
+  远景帧树根处呈现一小圈土棕（约 170px 半径），整体协调；
+  历史对比图：[树根特写 4m 版 before/after/差异](Demo/realism-snapshots/soil/v4-root-detail-soil-compare.png)、
+  [黑斑修复三连图](Demo/realism-snapshots/soil/v4-root-detail-soil-fix-compare.png)、
+  [2m 版效果（特写+远景）](Demo/realism-snapshots/soil/v4-soil-2m-view.png)。
 
 ## 4. 构建与运行
 
