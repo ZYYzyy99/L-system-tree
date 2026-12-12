@@ -272,10 +272,10 @@ albedo *= mix(vec3(1.0), jitterTint, uColorJitter);
     二次曲线**自然弯垂**（`bend=t^2*droop*h`，droop 由种子导出 0.18~0.56），
     风：**双频**（主横摆 sin(2t+φ) + 次级颤振 sin(3.3t+5a)）随叶高放大，再加**风向整体压弯**（windBend*t^2*h），风速线性上限 8m/s；
     输出 `vWorld` / `vLightSpacePos` 供片元做阴影接收。
-  - `Code/shaders/grass.frag`：每片颜色 = 基底绿 *(0.80+0.38*vSeed) + 黄绿偏色（种子 0.42~0.85、权重 0.55）+ 少量枯黄叶
-    （种子>0.86 向土黄 mix 0.35）+ **叶尖晒黄、叶根略暗** 渐变（`smoothstep(0.55,1.0,uv.y)*(1.14,1.02,0.82)` 等）；
+  - `Code/shaders/grass.frag`：每片颜色 = 基底绿 *(0.60+0.30*vSeed)（整体调深） + 黄绿偏色（种子 0.42~0.85、权重 0.55）+ 少量枯黄叶
+    （种子>0.86 向土黄 mix 0.35）+ **叶尖晒黄、叶根略暗** 渐变（`smoothstep(0.55,1.0,uv.y)*(1.06,1.00,0.86)` 权重 0.45 等）；
     **PCF 软阴影接收**（与 leaf.frag 同款：uShadowMap=2、9 点采样、bias 修正）——树冠影下草明暗有层次；
-    光照 `N=(0,1,0)` 全漫反射；**色彩分级与树冠/土壤同一流水线**：ACES 色调映射 -> gamma -> 饱和度 1.20。
+    光照 `N=(0,1,0)` 全漫反射，整体调深倍率 `*=0.88`；**色彩分级与树冠/土壤同一流水线**：ACES 色调映射 -> gamma -> 饱和度 1.20。
 - 接线：`WindowsApp.h/.cpp`：`grassShader_` 载入、`grass_.build()` 懒重建并缓存上一次参数；
   render() 中在地面之后、树干之前加一道草 pass（双面渲染 `glDisable(GL_CULL_FACE)`）；
   冬季门控 `winter<0.55`（雪盖后不再画草）；`uGrassColor = mix(鲜绿, 枯黄, 秋衰)` 随季节在绿->黄间过渡。
