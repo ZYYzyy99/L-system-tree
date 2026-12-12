@@ -74,7 +74,7 @@ private:
     float     windSpeed_ = 0.0f;   // 风速 (m/s)，UI Wind 滑块控制
     float     windTime_  = 0.0f;   // 风动画时间（每帧取 glfwGetTime）
     FallingLeaves falling_;        // 落叶粒子系统（量随风速，物理下落）
-    float soilRadius_  = 4.0f;   // 树根土壤圈半径（米）
+    float soilRadius_  = 2.0f;   // 树根土壤圈半径（米）
     float soilFeather_ = 0.35f;  // 土壤圈边缘过渡宽度（0~1）
     float soilBump_    = 0.45f;  // 土壤颗粒法线强度（0 = 关闭）
 

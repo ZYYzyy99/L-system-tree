@@ -100,7 +100,7 @@ bool DebugUI::draw(LSystemParams& p, SeasonCycle& season, bool& shadows,
             showLeaves = true;
             resetView = true;
             windSpeed = 0.0f;   // Wind 滑块一并归零
-            soilRadius = 4.0f; soilFeather = 0.35f; soilBump = 0.45f;   // Ground 滑块
+            soilRadius = 2.0f; soilFeather = 0.35f; soilBump = 0.45f;   // Ground 滑块
             dirty = true;
         }
 

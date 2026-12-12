@@ -160,7 +160,7 @@ void main() {
     float soilMask = (uSoilRadius > 0.001)
         ? 1.0 - smoothstep(uSoilRadius * (1.0 - uSoilFeather), uSoilRadius, dRoot)
         : 0.0;
-    vec3 soil = uSoilColor * (0.90 + 0.25 * nFine);   // 下限 0.90，避免深色碎斑变黑
+    vec3 soil = uSoilColor * (0.95 + 0.10 * nFine);   // 纯棕色：±5% 微纹理，不留大尺度暗斑
     albedo = mix(albedo, soil, soilMask);
 
     // ② 地表季节覆盖：让裸土/积雪一片片长出来，交界处自然交错
@@ -186,6 +186,7 @@ void main() {
 
     float ndl    = max(dot(N, L), 0.0);
     float shadow = shadowFactor(N);
+    shadow = mix(shadow, 1.0, soilMask);   // 土壤圈内豁免树影：保持干净的纯棕色
 
     vec3 ambient = uAmbient * albedo;
     vec3 diffuse = albedo * uLightColor * ndl * shadow;
