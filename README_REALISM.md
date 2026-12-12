@@ -256,6 +256,31 @@ albedo *= mix(vec3(1.0), jitterTint, uColorJitter);
   [窄过渡版（特写+远景，黄圈=豁免圆）](Demo/realism-snapshots/soil/v4-soil-narrow-transition.png)、
   [无花纹前后对比（before/after/差异）](Demo/realism-snapshots/soil/v4-soil-clean-compare.png)。
 
+## 3.9 土壤圈上的草（新增）
+
+- 面板 Ground → **Grass density / Grass height** 两个滑块：
+  - 在土壤盘**环形区域**（树干底座 r=0.38m 内留空、外接土壤半径）随机长出草，
+    密度默认 **40 株/m²**、高度在 **0.20 ~ 0.45 m** 之间随机（既不太高遮住树基、也不太矮看不见）；
+    拖动滑块或改土壤半径即时生效（重建判定：密度/高度/土壤半径/树种子任一变化才重建 GPU 实例，否则每帧零开销）。
+- 实现（新建 4 个文件）：
+  - `Code/include/Grass.h` + `Code/src/Grass.cpp`：每株草 1 个薄片四边形（4 顶点 6 索引），
+    `mt19937` 固定种子在环形面积上均匀撒点（面积加权 `r=sqrt(rInner^2+u*(rOuter^2-rInner^2))`），
+    每株随机：**高度 h（0.20~上限）**、叶宽 w（0.028~0.048m）、生长相位 s、下垂 lean（0.15~0.50）；
+    实例缓冲 7 float/株：`aInstPos`(3) + `aInstParams`(4: h,w,s,lean)，`divisor=1` 实例化绘制，与落叶/树冠同一套机制。
+  - `Code/shaders/grass.vert`：叶片沿 `t=aCorner.y`（0=根、1=尖）由底部向上生长，**尖端收窄**（叶宽乘 1.0->0.10），
+    二次曲线**自然弯垂**（`bend=t^2*lean*h`，越尖越垂），随机倾角朝向（s*2Pi 转一圈），
+    风：`bend=sin(时间*2.0+相位)*0.035*windSpeed` 左右摆动、随叶片高度放大（t*h 加权）——薄片始终面向相机（billboard）。
+  - `Code/shaders/grass.frag`：每片颜色 = 基底绿 *(0.86+0.28*vSeed) + 黄绿偏色 + **叶尖晒黄渐变**
+    （`smoothstep(0.55,1.0,uv.y)*(1.14,1.02,0.82)`，叶尖略黄更真实）；
+    光照 `N=(0,1,0)` 全漫反射；**色彩分级与树冠/土壤同一流水线**：ACES 色调映射 -> gamma -> 饱和度 1.20（与整棵画面观感一致）。
+- 接线：`WindowsApp.h/.cpp`：`grassShader_` 载入、`grass_.build()` 懒重建并缓存上一次参数；
+  render() 中在地面之后、树干之前加一道草 pass（双面渲染 `glDisable(GL_CULL_FACE)`）；
+  冬季门控 `winter<0.55`（雪盖后不再画草）；`uGrassColor = mix(鲜绿, 枯黄, 秋衰)` 随季节在绿->黄间过渡。
+- 可复现验证（capture 同相机 A/B，关闭草与开启草两帧同 seed 对比）：
+  草在画面中占 **20.5%** 的像素、其中 **91%** 落在土壤盘内（草只长在土壤上）；
+  土壤盘内草覆盖 **约 1/3**（近树基 50%、中部 33%、外缘 19%），一片一片清楚可见又不遮土；
+  对照图 [无草 / 有草 / 差异三连](Demo/realism-snapshots/soil/v4-soil-grass-compare.png)。
+
 ## 4. 构建与运行
 
 沿用主 README：VS2026 生成器已在本机验证——
