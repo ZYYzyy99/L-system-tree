@@ -278,10 +278,12 @@ albedo *= mix(vec3(1.0), jitterTint, uColorJitter);
     光照 `N=(0,1,0)` 全漫反射，整体调深倍率 `*=0.88`；**色彩分级与树冠/土壤同一流水线**：ACES 色调映射 -> gamma -> 饱和度 1.20。
 - 接线：`WindowsApp.h/.cpp`：`grassShader_` 载入、`grass_.build()` 懒重建并缓存上一次参数；
   render() 中在地面之后、树干之前加一道草 pass（双面渲染 `glDisable(GL_CULL_FACE)`）；
-  冬季门控 `winter<0.55`（雪盖后不再画草）；`uGrassColor = mix(鲜绿, 枯黄, 秋衰)` 随季节在绿->黄间过渡。
+  冬季门控 `winter<0.55`（雪盖后不再画草）；`uGrassColor = mix(鲜绿, 枯黄, 秋衰)` 随季节在绿->黄间过渡；
+   **夏季鲜绿增强**：`summerWeight()`（春→夏/夏→秋线性过渡，纯夏=1）乘 `(0.92,1.12,0.86)`——提 G、收敛 R/B，其他季节不变。
 - 可复现验证（capture 同相机同 seed A/B，旧单片草 vs 新丛生草，土壤盘内像素排除树干）：
   盘内草覆盖 **47.5% -> 71.2%**（土壤露出 50.4% -> 25.2%）——数量明显更多，且土壤斑点仍可见；
   草只长在土壤盘内（盘外对照无新增绿色）；构建 EXITCODE=0、capture 25 文件、启动冒烟通过；
+   夏季增强验证（同 exe 同 seed 前后）：草像素饱和度 0.452 -> 0.493、色相 90.8° -> 92.3°、G-R 差距 +16%；
   对照图 [旧单片草 / 新丛生草 / 差异三连](Demo/realism-snapshots/soil/v4-grass-tuft-compare.png)。
 
 ## 4. 构建与运行
