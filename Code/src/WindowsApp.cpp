@@ -89,6 +89,7 @@ bool WindowsApp::init(const char* title, int width, int height, bool visible) {
     if (!depthLeafShader_.loadFromFile(assetPath("shaders/depth_leaf.vert"), assetPath("shaders/depth_leaf.frag"), "depth_leaf")) return false;
     if (!snowShader_.loadFromFile(assetPath("shaders/snow.vert"), assetPath("shaders/snow.frag"), "snow")) return false;
     if (!grassShader_.loadFromFile(assetPath("shaders/grass.vert"), assetPath("shaders/grass.frag"), "grass")) return false;
+    if (!decorShader_.loadFromFile(assetPath("shaders/decor.vert"), assetPath("shaders/decor.frag"), "decor")) return false;
 
     if (!sakuraShader_.loadFromFile(assetPath("shaders/sakura.vert"), assetPath("shaders/sakura.frag"), "sakura")) return false;
     sakura_.init();
@@ -111,6 +112,7 @@ bool WindowsApp::init(const char* title, int width, int height, bool visible) {
     falling_.init(&tree_.leafSites());   // 落叶出生点：从树冠真实叶片位置采样
     snow_.init(5000);                    // 降雪粒子（冬季才可见）
     buildGrass();                        // 土壤圈上的草（固定种子，capture 可复现）
+    buildDecor();                        // 环境点缀：石头/灌木/野花（固定种子，可复现）
 
     resetComparisonView();
 
@@ -168,13 +170,16 @@ void WindowsApp::run() {
                                     tree_.branchCount(), tree_.leafCount(), fps_,
                                     windSpeed_, params_.sakura ? sakura_.airborne() : falling_.count(),
                                     soilRadius_, soilFeather_,
-                                    grassDensity_, grassHeight_);
+                                    grassDensity_, grassHeight_,
+                                    decorParams_, decorEnabled_,
+                                    decor_.rockCount(), decor_.shrubCount(), decor_.flowerCount());
         if (dirty) {
             tree_.rebuild(params_);
             falling_.reset(params_.seed);
             if (params_.sakura) sakura_.rebuild(tree_.leafSites(), params_.seed);
         }
         buildGrass();   // 草密度/高度/土壤半径/树种子变化时自动重建
+        buildDecor();   // 点缀数量/半径/尺寸/种子变化时自动重撒
         if (resetView) resetComparisonView();
 
         season_.update(dt);
@@ -278,7 +283,9 @@ bool WindowsApp::captureReview(const std::string& directory) {
                      tree_.branchCount(),tree_.leafCount(),fps_,
                      windSpeed_,falling_.count(),
                      soilRadius_,soilFeather_,
-                     grassDensity_,grassHeight_);
+                     grassDensity_,grassHeight_,
+                     decorParams_,decorEnabled_,
+                     decor_.rockCount(),decor_.shrubCount(),decor_.flowerCount());
             fallSimTime_ += 0.34f;              // 落叶固定推进（与风时间一致，可复现）
             falling_.update(0.34f, fallSimTime_, windSpeed_, kWindDir, 0.0f);
             render(); ui_.endFrame();
@@ -319,6 +326,96 @@ bool WindowsApp::captureReview(const std::string& directory) {
         if(!captureFrame("v"+std::to_string(stage)+"-root-detail.png")) return false;
     }
     record << "\n  ]\n}\n";
+    return true;
+}
+
+// 环境点缀验收：同机位 before/after（关/开点缀）+ 四季各一张，截图全部可复现
+bool WindowsApp::captureDecor(const std::string& directory) {
+    namespace fs = std::filesystem;
+    const fs::path folder(directory);
+    if (fs::exists(folder) && !fs::is_empty(folder)) {
+        std::fprintf(stderr, "[Capture] choose an empty output directory\n");
+        return false;
+    }
+    fs::create_directories(folder);
+
+    params_ = LSystemParams{};
+    season_.setPhase(1.0f);
+    season_.speed = 0.0f;
+    windTime_  = 3.7f;             // 固定风相位：同参数下逐像素可复现
+    windSpeed_ = 2.4f;             // 轻风：灌木/野花有轻微动作，但不至于糊
+    tree_.rebuild(params_);
+    buildDecor();
+
+    std::ofstream record(folder / "capture.json");
+    record << "{\n  \"tree_seed\": " << params_.seed
+           << ",\n  \"decor_seed\": " << decorParams_.seed
+           << ",\n  \"rocks\": " << decor_.rockCount()
+           << ", \"shrubs\": " << decor_.shrubCount()
+           << ", \"flowers\": " << decor_.flowerCount()
+           << ",\n  \"capture_wind\": " << windSpeed_
+           << ",\n  \"images\": [\n";
+
+    // 抓一帧：先让降雪粒子进入稳定状态（冬季截图才有雪花），再保存并交换缓冲
+    auto grab = [&](const std::string& name) {
+        snowIntensity_ = winterWeight();
+        for (int i = 0; i < 10; ++i)
+            snow_.update(0.08f, snowIntensity_, windSpeed_, kWindDir, camera_.target);
+        render();
+        int w = 0, h = 0;
+        glfwGetFramebufferSize(window_, &w, &h);
+        const bool ok = saveFramebufferPng((folder / name).string(), w, h);
+        glfwSwapBuffers(window_);
+        return ok;
+    };
+
+    struct Shot {
+        const char* name;
+        float yaw, pitch, distance;
+        glm::vec3 target;
+    };
+    const glm::vec3 treeCenter = tree_.center();
+    const Shot shots[] = {
+        {"wide",   35.0f, 12.0f, tree_.radius() * 2.95f, treeCenter},
+        {"ground", 25.0f,  2.0f, tree_.radius() * 1.40f, glm::vec3(0.0f, 0.55f, 0.0f)},
+        {"top",    60.0f, 38.0f, tree_.radius() * 3.60f, glm::vec3(0.0f, 0.80f, 0.0f)},
+    };
+
+    bool first = true;
+    for (const Shot& shot : shots) {
+        for (bool on : {false, true}) {
+            decorEnabled_ = on;
+            camera_.target = shot.target;
+            camera_.distance = shot.distance;
+            camera_.yawDeg = shot.yaw;
+            camera_.pitchDeg = shot.pitch;
+
+            const std::string name = std::string(on ? "decor-" : "plain-") + shot.name + ".png";
+            if (!grab(name)) return false;
+
+            if (!first) record << ",\n";
+            first = false;
+            record << "    {\"file\": \"" << name << "\", \"decor\": " << (on ? "true" : "false")
+                   << ", \"camera\": [" << shot.yaw << ", " << shot.pitch << ", " << shot.distance << "]}";
+        }
+    }
+
+    // 四季：同一机位看点缀随季节变化（冬季自动给石头/灌木挂雪、野花收场）
+    decorEnabled_ = true;
+    camera_.target = shots[0].target;
+    camera_.distance = shots[0].distance;
+    camera_.yawDeg = shots[0].yaw;
+    camera_.pitchDeg = shots[0].pitch;
+    const char* seasonNames[] = {"season-spring.png", "season-summer.png",
+                                 "season-autumn.png", "season-winter.png"};
+    for (int i = 0; i < 4; ++i) {
+        season_.setPhase((float)i);
+        if (!grab(seasonNames[i])) return false;
+        record << ",\n    {\"file\": \"" << seasonNames[i] << "\", \"season\": " << i << "}";
+    }
+    record << "\n  ]\n}\n";
+
+    season_.setPhase(1.0f);
     return true;
 }
 
@@ -407,6 +504,68 @@ void WindowsApp::buildGrass() {
     if (d == lastGrassDensity_ && h == lastGrassHeight_ && r == lastGrassRadius_ && s == lastGrassSeed_) return;
     lastGrassDensity_ = d; lastGrassHeight_ = h; lastGrassRadius_ = r; lastGrassSeed_ = s;
     grass_.build(r, h, (int)d, params_.seed);
+}
+
+// 环境点缀：数量/半径/尺寸/种子/土壤半径任一变化才重新撒点（确定性，capture 可复现）
+void WindowsApp::buildDecor() {
+    decorParams_.soilRadius = soilRadius_;   // 土壤圈内保持干净：点缀从圈外开始长
+    const DecorParams& p = decorParams_;
+    if (p.rocks   == lastDecorRocks_  && p.shrubs   == lastDecorShrubs_ &&
+        p.flowers == lastDecorFlowers_ && p.radius  == lastDecorRadius_ &&
+        p.rockScale == lastDecorRockScale_ && p.seed == lastDecorSeed_ &&
+        p.soilRadius == lastDecorSoil_) return;
+
+    lastDecorRocks_   = p.rocks;
+    lastDecorShrubs_  = p.shrubs;
+    lastDecorFlowers_ = p.flowers;
+    lastDecorRadius_  = p.radius;
+    lastDecorRockScale_ = p.rockScale;
+    lastDecorSeed_    = p.seed;
+    lastDecorSoil_    = p.soilRadius;
+    decor_.build(p);
+}
+
+// 环境点缀绘制：石头（不随风）+ 灌木/野花（顶点风摆），复用场景光照、阴影、雾与色彩分级
+void WindowsApp::drawDecor(const glm::mat4& vp, const glm::mat4& lightMat, const SeasonLook& look,
+                           int indexA, int indexB, float blend,
+                           float snowCover, float dryness, float winter) {
+    if (!decorEnabled_ || decor_.empty()) return;
+
+    decorShader_.use();
+    applyLighting(decorShader_, look, lightMat);
+    decorShader_.set("uViewProj", vp);
+    decorShader_.set("uWindDir", kWindDir);
+    decorShader_.set("uWindSpeed", windSpeed_);
+    decorShader_.set("uTime", windTime_);
+    decorShader_.set("uDryness", glm::clamp(dryness, 0.0f, 1.0f));
+    decorShader_.set("uSnowAmount", snowCover);
+    decorShader_.set("uSnowColor", glm::vec3(0.88f, 0.92f, 0.98f));
+
+    // 灌木叶卡复用树冠叶片贴图（四季 A/B 交叉淡入），颜色与树冠严格同季
+    leafTex_[indexA].bind(0);
+    leafTex_[indexB].bind(1);
+    decorShader_.set("uTexA", 0);
+    decorShader_.set("uTexB", 1);
+    decorShader_.set("uBlend", blend);
+
+    // 叶色/苔藓色随季节：夏绿 -> 秋枯黄 -> 冬压暗（与草地、树冠同步变化）
+    glm::vec3 foliage = glm::mix(glm::vec3(0.22f, 0.36f, 0.13f),
+                                 glm::vec3(0.40f, 0.33f, 0.15f), glm::clamp(dryness, 0.0f, 1.0f));
+    foliage = glm::mix(foliage, glm::vec3(0.19f, 0.23f, 0.17f), glm::clamp(winter, 0.0f, 1.0f) * 0.65f);
+    decorShader_.set("uFoliageColor", foliage);
+
+    glEnable(GL_CULL_FACE);            // 石头是封闭网格：正常背面剔除
+    decorShader_.set("uKind", 0);
+    decor_.drawRocks();
+
+    glDisable(GL_CULL_FACE);           // 叶片/花瓣是单面薄片：双面渲染
+    decorShader_.set("uKind", 1);
+    decor_.drawShrubs();
+    if (winter < 0.55f) {              // 入冬雪盖后野花不再露出（与草同一门限）
+        decorShader_.set("uKind", 2);
+        decor_.drawFlowers();
+    }
+    glEnable(GL_CULL_FACE);
 }
 
 void WindowsApp::render() {
@@ -518,6 +677,9 @@ void WindowsApp::render() {
         grass_.drawInstanced();
         glEnable(GL_CULL_FACE);
     }
+
+    // 环境点缀：石头 / 灌木 / 野花（在树干之前画，彼此都是不透明几何，顺序无关）
+    drawDecor(vp, lightMat, look, iA, iB, blend, snowCover, dirtCover, winter);
 
     // 树干：两套树皮交叉淡入，叠加切线空间法线贴图增强沟壑立体感
     meshShader_.use();   // 草地 pass 切换过程序，必须切回网格着色器
