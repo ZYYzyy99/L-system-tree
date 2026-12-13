@@ -30,13 +30,16 @@
 | `Code/src/Decor.cpp` | 程序化几何（噪声变形 icosphere 石头、叶卡+内核灌木、茎/瓣/花心野花）、3D value noise / fbm、撒点算法与实例数据上传 |
 | `Code/shaders/decor.vert` | 实例化顶点变换 + 灌木/野花顶点风摆（根部锚定、高度平方放大、阵风包络、横向乱流）；石头 `uKind=0` 不动 |
 | `Code/shaders/decor.frag` | 三类材质分支：石纹/苔藓/强 AO、叶卡采样+季节混色+透光、野花四色调色板+秋季干花；统一 PCF 阴影、雾、ACES→gamma→饱和度 1.20、积雪 |
+| `Code/shaders/depth_decor.vert` / `depth_decor.frag` | 点缀的阴影 pass：实例化 + 与 `decor.vert` 逐字一致的风摆（影子跟着叶子一起摆），灌木叶卡按 alpha<0.45 裁剪，避免阴影里出现方块 |
+| `Code/shaders/decor_shadow.vert` / `decor_shadow.frag` | 接地阴影贴片：把"根部一圈暗部"用乘性贴片压到地面上，补足石头/灌木在正午阳光下"影长太短、整块藏在自己脚下"的问题 |
 
 ### 修改
 
 | 文件 | 改动 |
 | --- | --- |
-| `Code/include/WindowsApp.h` | 新增 `decorShader_`、`decor_`、`decorParams_`、`decorEnabled_`，重建缓存字段，`buildDecor()` / `drawDecor()` / `captureDecor()` / `setDecorEnabled()` 声明 |
-| `Code/src/WindowsApp.cpp` | 初始化时加载 `decor` 着色器；`init/run/capture` 中调 `buildDecor()`；在**草地之后、树干之前**调用 `drawDecor()`；新增 `captureDecor()` 抓帧流程；UI 调用传入点缀参数与计数 |
+| `Code/include/WindowsApp.h` | 新增 `decorShader_`、`depthDecorShader_`、`decorShadowShader_`、`decor_`、`decorParams_`、`decorEnabled_`，重建缓存字段，`buildDecor()` / `drawDecor()` / `drawDecorShadows()` / `captureDecor()` / `setDecorEnabled()` 声明 |
+| `Code/src/WindowsApp.cpp` | 初始化时加载 `decor` / `depth_decor` / `decor_shadow` 着色器；`init/run/capture` 中调 `buildDecor()`；阴影 pass 里把石头/灌木画进 shadow map；**地面之后**画接地阴影贴片；**草地之后、树干之前**调用 `drawDecor()`；新增 `captureDecor()` 抓帧流程；UI 调用传入点缀参数与计数 |
+| `Code/include/ShadowMap.h`、`Code/src/ShadowMap.cpp` | `lightMatrix()` 的第二个参数由 `radius` 改成 `halfExtent`（语义变为"正交框半边长"），让阴影框能按"树 + 点缀环"分别取范围，不再靠 `radius*3+2` 硬编码 |
 | `Code/include/DebugUI.h`、`Code/src/DebugUI.cpp` | 新增 `Environment` 折叠面板（开关、drawn 计数、四项滑块、Rescatter）；`Restore defaults` 一并重置点缀 |
 | `Code/src/main.cpp` | 参数改为通用循环解析：新增 `--capture-decor <dir>`、`--no-decor`，保留原有 `--capture-review` / `--capture-sakura` / `--wind` 用法 |
 
@@ -74,9 +77,27 @@
 
 ### 3.4 渲染顺序
 
-`地面 → 土壤圈 → 草 → 点缀（石头→灌木→野花）→ 树干 → 树叶 → 落叶/樱花 → 雪 → UI`
+`地面 → 点缀接地阴影贴片 → 土壤圈 → 草 → 点缀（石头→灌木→野花）→ 树干 → 树叶 → 落叶/樱花 → 雪 → UI`
 
 点缀在草地之后、树干之前绘制，才能被树干正确遮挡；石头开背面剔除，灌木/野花是双面叶卡所以关剔除，画完恢复 `glEnable(GL_CULL_FACE)`。
+
+### 3.5 投影：shadow map + 接地贴片，两层配合
+
+只靠 shadow map 时，石头/灌木在画面里"没有影子"，原因不是投影坏了，而是**太阳太高、东西太矮**：
+
+- `kSunDir = normalize(0.5, 0.8, 0.4)`，仰角约 51°，`cot ≈ 0.8`。
+- 一颗典型石头高 0.3 m、半径 0.4 m，几何影长只有 `0.3 × 0.8 ≈ 0.24 m` —— 影子整块躺在石头自己底下，从任何机位都看不见；灌木同理。
+- 树不一样：树冠在 4~6 m 高，影长 3~5 m，所以树影一直很清楚。
+
+因此做了两层：
+
+1. **shadow map（真实投影）**：新增 `depth_decor.vert/frag`，在阴影 pass 里把石头和灌木也画进 shadow map（风摆与主 pass 完全同步，灌木按叶卡 alpha 裁剪）。这样石头/灌木既能把影子投到地面，也能**接收树影**；shadow map 从 2048 提到 4096，正交框按"树 + 点缀环"取 `max(radius*3+2, decorRadius+2.5)`。
+   - 石头在阴影 pass 里必须 `glDisable(GL_CULL_FACE)`：石头网格绕序不是严格一致，开前向剔除会让整块石头被剔掉、地上一点影子都没有（这次实测踩到的坑）。
+2. **接地阴影贴片（观感）**：`Decor::build()` 时按太阳方位，在每颗石头/灌木脚下烘一块椭圆软贴片（`shadowMesh_`，一次 draw 画完），用乘性混合（`GL_ZERO / GL_SRC_COLOR`）把地面颜色压暗——只压暗、不糊掉草地纹理。
+   - 贴片比物体脚印大 1.2~1.3 倍：中间那部分本来就被物体挡住，露在轮廓外的一圈"根部暗部"才是"站得住"的关键。
+   - 沿光向偏移 `0.14~0.18 × cotElev × 高度`，并沿光向拉长 `1 + 0.30 × cotElev`，模拟低太阳的斜影；偏移刻意取小，避免"影子跟物体脱开"的漂浮感。
+   - 浓度编码在法线长度里（沿用烘焙 AO 的通道技巧），石头 1.0、灌木 0.85，整体 `uStrength = 0.45`；雪地上按 `uSnow` 自动减淡 35%。
+   - 野花刻意不投影：花茎只有 2 cm 粗，影子细碎、贴片反而会糊成一片脏点。
 
 ---
 
@@ -105,6 +126,8 @@
 
 - `decor.vert`：`uKind`、`uWindDir`、`uWindSpeed`、`uTime`、`uViewProj`、`uLightSpace`
 - `decor.frag`：`uKind`、`uFoliageColor`、`uDryness`、`uSnowAmount`、`uSnowColor`、`uTexA`、`uTexB`、`uBlend` + 通用光照/阴影/雾/曝光
+- `depth_decor.vert/frag`：`uLightSpace`、`uWindDir`、`uWindSpeed`、`uTime`、`uKind`、`uTex`、`uAlphaCutoff`
+- `decor_shadow.vert/frag`：`uViewProj`、`uStrength`（贴片整体浓淡）、`uSnow`（雪地减淡）
 
 ---
 
@@ -163,16 +186,18 @@ cmake --build --preset vs2022-release --parallel
 - 场景：`branches=395 leaves=6210`，点缀默认 `110 石头 / 24 灌木 / 650 野花`（实际落位受间距影响略少）。
 - 截图输出：`Demo/decor-review/` 共 10 张 PNG + 1 个 JSON，时间戳一致，连续三次重跑结果完全一致（确定性撒点）。
 - 四季行为：春浅绿、夏浓绿、秋灌木金黄+野花褪成干花、冬野花消失+石头/灌木积雪，与树冠季节切换同步。
+- 投影验收：`decor-top / decor-ground / decor-wide / season-winter` 四张里，石头与灌木脚下都有贴地暗部，树影会扫过石头表面（说明点缀既投射也接收阴影）；对照实验——把主 pass 的点缀临时关掉后地面会留下完整影子，说明写 shadow map 的链路本身是通的。
 
 ---
 
 ## 7. 已知限制
 
 1. **地形是平面**：撒点按 y=0 落位，石头下沉量是按尺寸估的；一旦以后加高度场，需要按高度采样调整 y 与法线。
-2. **没有接触阴影**：点缀不写入 shadow map，靠"底部压暗 + AO"假装接地；近景低机位能看出脚下略"浮"。
-3. **没有 LOD/合批**：石头 110、野花 650 还能撑住；数量上到几千时建议按距离分环、合并静态批次或改用 GPU 撒点。
-4. **灌木是同季叶卡**：秋天整丛变金黄、冬天留枯叶，属于"落叶灌木"假设；若要常绿灌木需再拆一套材质。
-5. **GLSL 330 约束**：不能用 attribute 初始化 `const` 局部变量（`C1059`），新增着色器代码时注意。
+2. **阴影是"两层近似"**：shadow map 负责真实投影（含接收树影），接地贴片负责近景根部暗部。贴片是贴在地面上的平面四边形，遇到斜坡或者以后加了高度场地形会穿帮；当前地形是平面，所以没有做投影贴地面法线的处理。
+3. **野花不投影**：`drawFlowers()` 没有进阴影 pass，也没有贴片；远处成片时能看出花丛"轻飘"，属于刻意取舍（影子细碎反而更脏）。
+4. **没有 LOD/合批**：石头 110、野花 650 还能撑住；数量上到几千时建议按距离分环、合并静态批次或改用 GPU 撒点。
+5. **灌木是同季叶卡**：秋天整丛变金黄、冬天留枯叶，属于"落叶灌木"假设；若要常绿灌木需再拆一套材质。
+6. **GLSL 330 约束**：不能用 attribute 初始化 `const` 局部变量（`C1059`），新增着色器代码时注意。
 
 ---
 
@@ -180,7 +205,7 @@ cmake --build --preset vs2022-release --parallel
 
 **第一优先级（性价比最高）**
 
-1. **接触阴影 / 接地 AO**：给点缀补一个廉价的地面投影（或把石头/灌木加进 shadow map 的投射列表），解决近景"浮空感"。
+1. ~~接触阴影 / 接地 AO~~ ✅ 已实现：shadow map 投射 + 接地贴片两层（见 3.5）；下一步是把贴片投影到地形法线，适配以后的高度场。
 2. **地形高度与坡度采样**：把撒点从"平面环形"升级为"按高度场落位 + 沿法线对齐"，石头自然嵌进坡面，野花避开陡坡。
 3. **点缀 LOD**：远环用合并网格 + 单批次绘制，近环保留实例与风摆，为后续上千株做准备。
 

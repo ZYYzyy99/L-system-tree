@@ -90,6 +90,8 @@ bool WindowsApp::init(const char* title, int width, int height, bool visible) {
     if (!snowShader_.loadFromFile(assetPath("shaders/snow.vert"), assetPath("shaders/snow.frag"), "snow")) return false;
     if (!grassShader_.loadFromFile(assetPath("shaders/grass.vert"), assetPath("shaders/grass.frag"), "grass")) return false;
     if (!decorShader_.loadFromFile(assetPath("shaders/decor.vert"), assetPath("shaders/decor.frag"), "decor")) return false;
+    if (!depthDecorShader_.loadFromFile(assetPath("shaders/depth_decor.vert"), assetPath("shaders/depth_decor.frag"), "depth_decor")) return false;
+    if (!decorShadowShader_.loadFromFile(assetPath("shaders/decor_shadow.vert"), assetPath("shaders/decor_shadow.frag"), "decor_shadow")) return false;
 
     if (!sakuraShader_.loadFromFile(assetPath("shaders/sakura.vert"), assetPath("shaders/sakura.frag"), "sakura")) return false;
     sakura_.init();
@@ -103,7 +105,7 @@ bool WindowsApp::init(const char* title, int width, int height, bool visible) {
 
     if (!sky_.create(256, kSunDir))    return false;
     if (!ground_.create(180.0f, 4.0f)) return false;
-    if (!shadow_.create(2048))         return false;
+    if (!shadow_.create(4096))         return false;
 
     season_.setPhase(1.0f);
     season_.speed = 0.0f;
@@ -475,6 +477,27 @@ void WindowsApp::shadowPass(const glm::mat4& lightMat, const SeasonLook& look, i
         crownR = std::max(crownR, glm::length(glm::vec2(s.position.x, s.position.z)));
     tree_.drawTrunk();
 
+    // 环境点缀：石头（封闭网格，前向剔除减少 peter-panning）/ 灌木（双面叶卡 + alpha 裁剪）
+    // 画进 shadow map 之后，石头和灌木才会在地面和彼此身上留下影子
+    if (decorEnabled_ && !decor_.empty()) {
+        depthDecorShader_.use();
+        depthDecorShader_.set("uLightSpace", lightMat);
+        depthDecorShader_.set("uWindDir", kWindDir);
+        depthDecorShader_.set("uWindSpeed", windSpeed_);
+        depthDecorShader_.set("uTime", windTime_);
+        depthDecorShader_.set("uKind", 0);
+        // 石头是封闭壳体，但绕序与"薄壳"结构不完全统一，阴影 pass 里关掉剔除最稳，
+        // 否则整块石头被剔除，地面上只剩本体、看不到它的影子
+        glDisable(GL_CULL_FACE);
+        decor_.drawRocks();
+        glDisable(GL_CULL_FACE);
+        depthDecorShader_.set("uKind", 1);
+        depthDecorShader_.set("uTex", 0);
+        depthDecorShader_.set("uAlphaCutoff", 0.45f);
+        leafTex_[indexA].bind(0);
+        decor_.drawShrubs();
+    }
+
     glDisable(GL_CULL_FACE);
     depthLeafShader_.use();
     depthLeafShader_.set("uLightSpace", lightMat);
@@ -522,10 +545,31 @@ void WindowsApp::buildDecor() {
     lastDecorRockScale_ = p.rockScale;
     lastDecorSeed_    = p.seed;
     lastDecorSoil_    = p.soilRadius;
+    decor_.setSunDir(kSunDir);   // 接地阴影的拉伸/偏移跟着场景太阳走
     decor_.build(p);
 }
 
 // 环境点缀绘制：石头（不随风）+ 灌木/野花（顶点风摆），复用场景光照、阴影、雾与色彩分级
+void WindowsApp::drawDecorShadows(const glm::mat4& vp, float snowCover) {
+    if (!decorEnabled_ || decor_.empty()) return;
+
+    // 乘性混合：地面颜色 ×= 暗化系数 → 阴影只压暗、不改变草地纹理
+    glEnable(GL_BLEND);
+    glBlendFunc(GL_ZERO, GL_SRC_COLOR);
+    glDepthMask(GL_FALSE);
+    glDisable(GL_CULL_FACE);
+
+    decorShadowShader_.use();
+    decorShadowShader_.set("uViewProj", vp);
+    decorShadowShader_.set("uSnow", snowCover);
+    decorShadowShader_.set("uStrength", 0.45f);
+    decor_.drawShadows();                 // 石头 + 灌木的贴片已在 Decor 里烘成一张网格
+
+    glDepthMask(GL_TRUE);
+    glDisable(GL_BLEND);
+    glEnable(GL_CULL_FACE);
+}
+
 void WindowsApp::drawDecor(const glm::mat4& vp, const glm::mat4& lightMat, const SeasonLook& look,
                            int indexA, int indexB, float blend,
                            float snowCover, float dryness, float winter) {
@@ -597,7 +641,12 @@ void WindowsApp::render() {
     const glm::mat4 proj = camera_.projection(aspect);
     const glm::mat4 view = camera_.view();
     const glm::mat4 vp   = proj * view;
-    const glm::mat4 lightMat = shadow_.lightMatrix(tree_.center(), tree_.radius(), kSunDir);
+    // 阴影正交框：默认只装下树（radius*3+2），开了点缀就扩到点缀环外沿，
+    // 否则外圈的石头/灌木落在阴影图之外，shadowFactor 会直接返回 1（不投影也不受影）
+    float shadowExtent = tree_.radius() * 3.0f + 2.0f;
+    if (decorEnabled_ && !decor_.empty())
+        shadowExtent = std::max(shadowExtent, decorParams_.radius + 2.5f);
+    const glm::mat4 lightMat = shadow_.lightMatrix(tree_.center(), shadowExtent, kSunDir);
 
     if (shadows_) shadowPass(lightMat, look, iA);
 
@@ -657,6 +706,10 @@ void WindowsApp::render() {
     ground_.draw();
     meshShader_.set("uSnowAmount", 0.0f);                      // 树干/树枝不积雪
     meshShader_.set("uDirtAmount", 0.0f);
+
+    // 环境点缀的接地阴影：紧贴地面画一层乘性暗化贴片，
+    // 太阳仰角高（~51°）时石头/灌木的几何影子会完全藏在自己脚下，靠这层补出"落地感"
+    drawDecorShadows(vp, snowCover);
 
     // 树根土壤圈上的草：随机高度的草叶（冬季被雪盖住不画）
     if (winter < 0.55f && !grass_.empty()) {

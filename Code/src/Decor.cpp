@@ -395,6 +395,45 @@ void pushInstance(std::vector<float>& out, const glm::vec3& pos, const glm::vec3
     out.push_back(yaw);
     out.push_back(seed);    out.push_back(sway);    out.push_back(tint);
 }
+
+// ---------------------------------------------------------------------------
+//  接地阴影贴片：一次性把每个石头/灌木的软阴影四边形烘进同一张网格
+//    - 太阳仰角约 51°，石头只有 0.4 m 高、影子长度才 0.3 m，几何投影整块
+//      藏在石头底下（屏幕上看不见），所以按太阳方位把贴片"拽"出来一点、沿光向拉长
+//    - 顶点里：uv = 贴片局部坐标 [-1,1]²，法线长度 = 浓度（沿用烘焙 AO 的通道技巧）
+// ---------------------------------------------------------------------------
+void appendShadowQuad(std::vector<Vertex>& verts, std::vector<uint32_t>& idx,
+                      const glm::vec3& pos, const glm::vec3& scale,
+                      bool isRock, const glm::vec3& sunDir, float strength) {
+    const glm::vec2 lightXZ(sunDir.x, sunDir.z);
+    const glm::vec2 dir = (glm::length(lightXZ) > 1e-4f) ? -glm::normalize(lightXZ)
+                                                         : glm::vec2(1.0f, 0.0f);
+    const glm::vec2 side(-dir.y, dir.x);
+
+    // 太阳越低影子越长（cot 仰角），限制上限，避免贴片拉得离谱
+    const float cotElev = glm::clamp(glm::length(lightXZ) / std::max(sunDir.y, 0.15f), 0.0f, 2.6f);
+    // 贴片要明显大于物体脚印：物体把中间挡掉后，只有露在轮廓外的一圈"根部暗部"看得见，
+// 那一圈才是"站在地上"的关键；再沿光向整体挪一点，让影子偏向背光侧
+    const float footprint = isRock ? std::max(scale.x, scale.z) * 1.28f : scale.x * 1.20f;
+    const float height    = isRock ? scale.y * 1.00f : scale.y * 0.95f;
+    const float offset    = (isRock ? 0.18f : 0.14f) * cotElev * height;   // 沿光向"拽"出来的距离
+    const float stretch   = 1.0f + 0.30f * cotElev;
+
+    const glm::vec2 center(pos.x, pos.z);
+    const glm::vec2 ax = side * footprint;                    // 贴片横向半轴
+    const glm::vec2 ay = dir * (footprint * stretch);          // 贴片纵向半轴（沿光向拉长）
+    const glm::vec2 c  = center + dir * offset;
+
+    const float y = 0.018f;                                   // 略高于地面，避免 z-fighting
+    const glm::vec3 n(0.0f, strength, 0.0f);                  // 长度 = 浓度
+
+    const uint32_t base = (uint32_t)verts.size();
+    verts.push_back({{c.x - ax.x - ay.x, y, c.y - ax.y - ay.y}, n, {-1.0f, -1.0f}});
+    verts.push_back({{c.x + ax.x - ay.x, y, c.y + ax.y - ay.y}, n, { 1.0f, -1.0f}});
+    verts.push_back({{c.x + ax.x + ay.x, y, c.y + ax.y + ay.y}, n, { 1.0f,  1.0f}});
+    verts.push_back({{c.x - ax.x + ay.x, y, c.y - ax.y + ay.y}, n, {-1.0f,  1.0f}});
+    idx.insert(idx.end(), {base, base + 1, base + 2, base, base + 2, base + 3});
+}
 } // namespace
 
 // ---------------------------------------------------------------------------
@@ -516,6 +555,27 @@ void Decor::build(const DecorParams& p) {
     }
     flowerInst_ = (int)(flowerData.size() / kStride);
     flowerMesh_.uploadInstances(flowerData, kInstanceLayout, flowerInst_);
+
+    // ---- 接地阴影贴片：把每颗石头/灌木的软阴影四边形烘成一张静态网格（一次 draw 画完） ----
+    std::vector<Vertex> shadowVerts;
+    std::vector<uint32_t> shadowIdx;
+    shadowVerts.reserve((size_t)(rockCount_ + shrubCount_) * 4);
+    shadowIdx.reserve((size_t)(rockCount_ + shrubCount_) * 6);
+    for (const auto& rockVariant : rockData) {
+        for (size_t i = 0; i + kStride <= rockVariant.size(); i += kStride) {
+            const glm::vec3 pos(rockVariant[i], rockVariant[i + 1], rockVariant[i + 2]);
+            const glm::vec3 scl(rockVariant[i + 3], rockVariant[i + 4], rockVariant[i + 5]);
+            appendShadowQuad(shadowVerts, shadowIdx, pos, scl, true, shadowSun_, 1.00f);
+        }
+    }
+    for (const auto& shrubVariant : shrubData) {
+        for (size_t i = 0; i + kStride <= shrubVariant.size(); i += kStride) {
+            const glm::vec3 pos(shrubVariant[i], shrubVariant[i + 1], shrubVariant[i + 2]);
+            const glm::vec3 scl(shrubVariant[i + 3], shrubVariant[i + 4], shrubVariant[i + 5]);
+            appendShadowQuad(shadowVerts, shadowIdx, pos, scl, false, shadowSun_, 0.85f);
+        }
+    }
+    shadowMesh_.upload(shadowVerts, shadowIdx);
 }
 
 void Decor::drawRocks() const {
@@ -530,4 +590,8 @@ void Decor::drawShrubs() const {
 
 void Decor::drawFlowers() const {
     if (flowerInst_ > 0) flowerMesh_.drawInstanced(flowerInst_);
+}
+
+void Decor::drawShadows() const {
+    shadowMesh_.draw();
 }

@@ -13,7 +13,9 @@ public:
     void bindForWriting() const;
     void bindTexture(int unit) const;
 
-    glm::mat4 lightMatrix(const glm::vec3& center, float radius, const glm::vec3& lightDir) const;
+    // halfExtent：正交框的半边长（米）。阴影需要覆盖"树 + 地面点缀"，
+    // 所以由调用方按场景范围算好后传进来，而不是只按树冠半径。
+    glm::mat4 lightMatrix(const glm::vec3& center, float halfExtent, const glm::vec3& lightDir) const;
 
     int size() const { return size_; }
 
