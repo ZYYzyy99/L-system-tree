@@ -171,10 +171,10 @@ void main() {
     // ~3cm 细颗粒保留（土质感的微噪点），低频块只做平滑明暗、不成棱角
     float patchN  = fbm2(wp * 2.6 + 5.9) / 0.875;   // 主块（0~1，多八度平滑）
     float patch2  = vnoise(wp * 7.9 + 33.7);        // 次块（更小更密的斑）
-    float patch   = clamp(mix(patchN, patch2, 0.30), 0.0, 1.0);
-    patch = smoothstep(0.15, 0.85, patch);          // 拉开明暗：深块更明显、浅块更亮
+    float soilPatch = clamp(mix(patchN, patch2, 0.30), 0.0, 1.0);   // patch 是 GLSL 保留字，不能作变量名
+    soilPatch = smoothstep(0.15, 0.85, soilPatch);  // 拉开明暗：深块更明显、浅块更亮
     vec3  soilTint = mix(vec3(0.80, 0.72, 0.60),    // 深棕：更暗、更红
-                         vec3(1.15, 1.10, 1.02), patch);  // 浅棕：更亮、偏沙
+                         vec3(1.15, 1.10, 1.02), soilPatch);  // 浅棕：更亮、偏沙
     vec3 soil = uSoilColor * soilTint * (0.985 + 0.03 * vnoise(wp * 34.0 + 7.1));
     albedo = mix(albedo, soil, soilMask);
 
@@ -220,9 +220,13 @@ void main() {
 
     float ndl    = max(dot(N, L), 0.0);
     float shadow = shadowFactor(N);
+
+    // 方案C：消去树影豁免
+    /*
     // 树影豁免：2m 圈内完全无影（纯棕不受干扰）；圈外 0.05m 极窄过渡，肉眼几乎不可见
     float shadeExempt = 1.0 - smoothstep(uSoilRadius, uSoilRadius + 0.05, dRoot);
     shadow = mix(shadow, 1.0, shadeExempt);
+    */
 
     vec3 ambient = uAmbient * albedo;
     vec3 diffuse = albedo * uLightColor * ndl * shadow;
