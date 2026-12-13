@@ -1,0 +1,48 @@
+#pragma once
+#include "Mesh.h"
+#include <array>
+#include <glm/glm.hpp>
+
+// ---------------------------------------------------------------------------
+//  Decor：地面环境点缀（随机石头 / 灌木 / 野花）
+//    - 只在树根土壤圈之外的环形区撒点；同一 seed -> 同一套摆位（capture 可复现）
+//    - 石头 = 噪声变形的低模卵石（3 种外形）；灌木 = 叶团 + 内核（2 种疏密）；
+//      野花 = 细茎 + 花瓣 + 花心（1 套通用网格）
+//    - 全部走实例化：每实例 10 float（位置3 + 缩放/朝向4 + 种子/摇摆/色调3）
+//    - 着色在 decor.frag 完成：程序化石纹/苔藓、季节叶色、积雪、雾、ACES，
+//      与树干/草地走同一套色调映射，避免点缀"颜色跳出来"
+// ---------------------------------------------------------------------------
+struct DecorParams {
+    int      rocks     = 110;      // 石头数量（0 = 关闭）
+    int      shrubs    = 24;       // 灌木数量
+    int      flowers   = 650;      // 野花数量
+    float    radius    = 16.0f;    // 撒点外半径（米）
+    float    rockScale = 1.0f;     // 石头尺寸倍率
+    float    soilRadius = 2.0f;    // 树根土壤圈半径：圈内留空，避免点缀长在裸土上
+    unsigned seed      = 2026u;    // 撒点种子（Rescatter 换一个值即可整片重排）
+};
+
+class Decor {
+public:
+    void build(const DecorParams& params);   // 重新撒点（确定性；网格只创建一次）
+    void drawRocks() const;
+    void drawShrubs() const;
+    void drawFlowers() const;
+
+    int  rockCount() const { return rockCount_; }
+    int  shrubCount() const { return shrubCount_; }
+    int  flowerCount() const { return flowerCount_; }
+    bool empty() const { return rockCount_ + shrubCount_ + flowerCount_ == 0; }
+
+private:
+    std::array<Mesh, 3> rockMeshes_;    // 3 种卵石外形（同一套实例布局）
+    std::array<Mesh, 2> shrubMeshes_;   // 2 种叶团疏密
+    Mesh flowerMesh_;
+
+    std::array<int, 3> rockInst_{};
+    std::array<int, 2> shrubInst_{};
+    int flowerInst_ = 0;
+
+    int  rockCount_ = 0, shrubCount_ = 0, flowerCount_ = 0;
+    bool meshesReady_ = false;          // 网格/实例缓冲只在首次 build 时创建
+};

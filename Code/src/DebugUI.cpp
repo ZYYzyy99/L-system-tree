@@ -49,7 +49,9 @@ bool DebugUI::draw(LSystemParams& p, SeasonCycle& season, bool& shadows,
                    bool& showLeaves, bool& resetView, bool& screenshot,
                    int branches, int leaves, float fps, float& windSpeed,
                    int fallingCount, float& soilRadius, float& soilFeather,
-                   float& grassDensity, float& grassHeight) {
+                   float& grassDensity, float& grassHeight,
+                   DecorParams& decor, bool& decorEnabled,
+                   int decorRocks, int decorShrubs, int decorFlowers) {
     bool dirty = false;
 
     ImGui::SetNextWindowPos(ImVec2(12, 12), ImGuiCond_FirstUseEver);
@@ -115,6 +117,8 @@ bool DebugUI::draw(LSystemParams& p, SeasonCycle& season, bool& shadows,
             windSpeed = 0.0f;   // Wind 滑块一并归零
             soilRadius = 2.0f; soilFeather = 0.12f;
             grassDensity = 40.0f; grassHeight = 0.45f;   // Ground 滑块
+            decor = DecorParams{};                       // Environment 面板
+            decorEnabled = true;
             dirty = true;
         }
 
@@ -141,6 +145,30 @@ bool DebugUI::draw(LSystemParams& p, SeasonCycle& season, bool& shadows,
         ImGui::SliderFloat("Grass height", &grassHeight, 0.10f, 0.80f, "%.2f m");
         ImGui::SetItemTooltip("Max blade height; each blade is random between 0.20 m and this.");
         ImGui::PopItemWidth();
+    }
+
+    if (ImGui::CollapsingHeader("Environment")) {
+        ImGui::Checkbox("Scatter rocks, shrubs, flowers", &decorEnabled);
+        ImGui::SetItemTooltip("Environment decoration (rocks / shrubs / wildflowers) around the tree.");
+        ImGui::TextDisabled("drawn: %d rocks   %d shrubs   %d flowers",
+                            decorRocks, decorShrubs, decorFlowers);
+        ImGui::PushItemWidth(180.0f);
+        ImGui::SliderInt("Rocks", &decor.rocks, 0, 240);
+        ImGui::SetItemTooltip("Number of rocks. 0 = off.");
+        ImGui::SliderInt("Shrubs", &decor.shrubs, 0, 80);
+        ImGui::SetItemTooltip("Number of bushes. 0 = off.");
+        ImGui::SliderInt("Wildflowers", &decor.flowers, 0, 1600);
+        ImGui::SetItemTooltip("Number of wildflowers, grown in patches. 0 = off.");
+        ImGui::SliderFloat("Scatter radius", &decor.radius, 6.0f, 32.0f, "%.0f m");
+        ImGui::SetItemTooltip("Outer radius of the decorated area around the tree.");
+        ImGui::SliderFloat("Rock size", &decor.rockScale, 0.4f, 2.0f, "%.2fx");
+        ImGui::SetItemTooltip("Global rock size multiplier.");
+        ImGui::PopItemWidth();
+        if (ImGui::Button("Rescatter")) {
+            static std::mt19937 rng{std::random_device{}()};
+            decor.seed = rng();
+        }
+        ImGui::SetItemTooltip("Generate a different random arrangement (same tree, same settings).");
     }
 
     if (ImGui::CollapsingHeader("Seasons")) {

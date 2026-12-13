@@ -2,6 +2,7 @@
 #include <GLFW/glfw3.h>
 #include "Camera.h"
 #include "DebugUI.h"
+#include "Decor.h"
 #include "FallingLeaves.h"
 #include "Grass.h"
 #include "Ground.h"
@@ -29,8 +30,10 @@ public:
     bool init(const char* title, int width, int height, bool visible = true);
     bool captureSakura(const std::string& directory);
     bool captureReview(const std::string& directory);
+    bool captureDecor(const std::string& directory);   // 点缀 before/after + 四季截图
     void run();
     void setWindSpeed(float speed) { windSpeed_ = speed; }   // --wind 命令行（capture 模式）用
+    void setDecorEnabled(bool on) { decorEnabled_ = on; }    // --no-decor：A/B 对比用
     void shutdown();
 
 
@@ -62,6 +65,7 @@ private:
     Shader depthShader_;
     Shader depthLeafShader_;
     Shader grassShader_;        // 土壤圈上的草
+    Shader decorShader_;        // 环境点缀（石头 / 灌木 / 野花）
 
     std::array<Texture, 4> barkTex_;
     std::array<Texture, 4> barkNormalTex_;   // 树皮法线贴图（切线空间，与 barkTex 同参数）
@@ -86,6 +90,14 @@ private:
     float lastGrassRadius_  = -1.0f, lastGrassSeed_    = -1.0f;   // 重建去重
     Grass grass_;              // 土壤圈上的草（实例化草叶）
 
+    // ---- 环境点缀：随机石头 / 灌木 / 野花 ----
+    Decor       decor_;
+    DecorParams decorParams_;                    // 数量、半径、尺寸、种子（UI Environment 面板）
+    bool        decorEnabled_ = true;            // 总开关（--no-decor 可关，便于 A/B 对比）
+    int         lastDecorRocks_ = -1, lastDecorShrubs_ = -1, lastDecorFlowers_ = -1;
+    float       lastDecorRadius_ = -1.0f, lastDecorRockScale_ = -1.0f, lastDecorSoil_ = -1.0f;
+    unsigned    lastDecorSeed_ = 0;              // 重建去重
+
     Sakura sakura_;
     Shader sakuraShader_;
     Shader    snowShader_;         // 降雪粒子（冬季）
@@ -95,6 +107,10 @@ private:
     float     summerWeight() const;   // 夏季草色更鲜绿
     float     autumnWeight() const;
     void      buildGrass();   // (re)生成土壤圈草：密度/高度/半径/树种子变化时重建
+    void      buildDecor();   // (re)撒环境点缀：数量/半径/尺寸/种子/土壤半径变化时重建
+    void      drawDecor(const glm::mat4& vp, const glm::mat4& lightMat, const SeasonLook& look,
+                        int indexA, int indexB, float blend,
+                        float snowCover, float dryness, float winter);
     void      drawSnow(const glm::mat4& viewProj, const glm::mat4& view);
     float     fallSimTime_ = 3.7f; // 落叶模拟时钟：interactive 用真实时间，capture 固定可复现
 

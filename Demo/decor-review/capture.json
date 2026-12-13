@@ -1,0 +1,18 @@
+{
+  "tree_seed": 1234,
+  "decor_seed": 2026,
+  "rocks": 110, "shrubs": 24, "flowers": 650,
+  "capture_wind": 2.4,
+  "images": [
+    {"file": "plain-wide.png", "decor": false, "camera": [35, 12, 9.00434]},
+    {"file": "decor-wide.png", "decor": true, "camera": [35, 12, 9.00434]},
+    {"file": "plain-ground.png", "decor": false, "camera": [25, 2, 4.27324]},
+    {"file": "decor-ground.png", "decor": true, "camera": [25, 2, 4.27324]},
+    {"file": "plain-top.png", "decor": false, "camera": [60, 38, 10.9883]},
+    {"file": "decor-top.png", "decor": true, "camera": [60, 38, 10.9883]},
+    {"file": "season-spring.png", "season": 0},
+    {"file": "season-summer.png", "season": 1},
+    {"file": "season-autumn.png", "season": 2},
+    {"file": "season-winter.png", "season": 3}
+  ]
+}
