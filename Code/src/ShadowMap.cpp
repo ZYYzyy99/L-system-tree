@@ -45,19 +45,21 @@ void ShadowMap::bindTexture(int unit) const {
     glBindTexture(GL_TEXTURE_2D, depthTex_);
 }
 
-glm::mat4 ShadowMap::lightMatrix(const glm::vec3& center, float radius,
+glm::mat4 ShadowMap::lightMatrix(const glm::vec3& center, float halfExtent,
                                  const glm::vec3& lightDir) const {
     const glm::vec3 dir = glm::normalize(lightDir);
+    // 太阳位置沿光线方向后退，保证整个正交框都落在近远平面之间
+    const float  back = halfExtent * 2.0f + 6.0f;
     // ★ 加号！相机在"朝太阳"那一侧的天空里。写成减号会跑到地下，深度全反。
-    const glm::vec3 eye = center + dir * (radius * 2.5f + 5.0f);
+    const glm::vec3 eye = center + dir * back;
     const glm::vec3 up = std::fabs(dir.y) > 0.95f ? glm::vec3(0.0f, 0.0f, 1.0f)
                                                   : glm::vec3(0.0f, 1.0f, 0.0f);
 
     const glm::mat4 view = glm::lookAt(eye, center, up);
-    // 正交范围要装下"树 + 它投在地上的影子"
-    const float r     = radius * 3.0f + 2.0f;
+    // 正交范围要装下"场景里所有投影物 + 它们投在地上的影子"
+    const float r     = halfExtent;
     const float nearZ = 0.5f;
-    const float farZ  = (radius * 2.5f + 5.0f) * 2.0f;
+    const float farZ  = back * 2.0f;
     const glm::mat4 proj = glm::ortho(-r, r, -r, r, nearZ, farZ);
     return proj * view;
 }

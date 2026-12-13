@@ -66,6 +66,8 @@ private:
     Shader depthLeafShader_;
     Shader grassShader_;        // 土壤圈上的草
     Shader decorShader_;        // 环境点缀（石头 / 灌木 / 野花）
+    Shader depthDecorShader_;   // 点缀的阴影 pass（实例化 + 风摆 + 叶卡 alpha 裁剪）
+    Shader decorShadowShader_;  // 点缀的接地阴影贴片（太阳角高时补"站在地上"的暗部）
 
     std::array<Texture, 4> barkTex_;
     std::array<Texture, 4> barkNormalTex_;   // 树皮法线贴图（切线空间，与 barkTex 同参数）
@@ -111,6 +113,7 @@ private:
     void      drawDecor(const glm::mat4& vp, const glm::mat4& lightMat, const SeasonLook& look,
                         int indexA, int indexB, float blend,
                         float snowCover, float dryness, float winter);
+    void      drawDecorShadows(const glm::mat4& vp, float snowCover);   // 石头/灌木的接地软阴影
     void      drawSnow(const glm::mat4& viewProj, const glm::mat4& view);
     float     fallSimTime_ = 3.7f; // 落叶模拟时钟：interactive 用真实时间，capture 固定可复现
 

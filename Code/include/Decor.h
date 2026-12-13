@@ -24,10 +24,13 @@ struct DecorParams {
 
 class Decor {
 public:
+    void setSunDir(const glm::vec3& dir) { shadowSun_ = dir; }   // 阴影方向跟随场景太阳
+
     void build(const DecorParams& params);   // 重新撒点（确定性；网格只创建一次）
     void drawRocks() const;
     void drawShrubs() const;
     void drawFlowers() const;
+    void drawShadows() const;                // 接地的软阴影贴片（石头 + 灌木，一次 draw）
 
     int  rockCount() const { return rockCount_; }
     int  shrubCount() const { return shrubCount_; }
@@ -42,6 +45,11 @@ private:
     std::array<int, 3> rockInst_{};
     std::array<int, 2> shrubInst_{};
     int flowerInst_ = 0;
+
+    // 接地阴影贴片：一次撒点后在 CPU 端把所有石头/灌木的贴片烘成一张静态网格
+    // （贴片数量 = 石头数 + 灌木数，每颗 4 个顶点，一次 draw 画完）
+    Mesh      shadowMesh_;
+    glm::vec3 shadowSun_{0.5f, 0.8f, 0.4f};   // 太阳方向（由场景传入，决定影子朝哪儿拉长）
 
     int  rockCount_ = 0, shrubCount_ = 0, flowerCount_ = 0;
     bool meshesReady_ = false;          // 网格/实例缓冲只在首次 build 时创建
