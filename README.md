@@ -98,6 +98,23 @@ VS2022 的生成器名称是 `Visual Studio 17 2022`。不要共用不同生成�
 - `Seasons` 面板可选季节或调整季节变化速度，速度为 0 时暂停。 `Render` 面板可开关阴影。
 - Esc：退出。
 
+### 四季镜头和动态雾气
+
+| 同机位关闭雾气 | 开启动态体积雾 |
+| --- | --- |
+| ![春季无雾](Demo/atmosphere/0-clear.png) | ![春季体积雾](Demo/atmosphere/0-fog.png) |
+
+在右上角 `Four seasons` 面板点击 `Play demo` 或按空格。每轮 40 秒，镜头绕树一周，先推进到树冠，再拉远、降低视角，最后回到起点。每季停留 6 秒，用 4 秒过渡到下一季。
+
+- 空格暂停或继续镜头与自动季节，拖动时间轴可暂停在指定时刻。风、降雪和雾的时间变化仍继续。关闭 `Auto seasons` 可以使用左侧的季节设置。
+- 直接拖动画面或滚轮缩放可从当前机位接管。按 R 重置视角。停止演示后可在 `Camera motion` 独立开启自动环绕和推拉。
+- F 切换雾气，H 隐藏或显示控制面板，P 截图。录制时建议先按空格，再按 H。
+- 右侧 Atmosphere 面板中，Density 控制基础雾浓度，Season + snow 让夏季更通透、冬季随降雪增强雾气。3D mist 单独开关体积雾，Mist amount 调节雾团强度，Height 改变雾层高度，Dynamic 和 Speed 控制随时间的变化。调节左侧 Wind speed 可以改变雾的漂移速度。
+- 镜头关键帧用平滑插值连接。树干、地面、叶片、草、点缀、樱花与天空共用 Code/shaders/fog.glsl。程序启动时预计算四层周期噪声并上传 128³ 单通道纹理。片段着色器将视线裁剪到雾层和可见表面之间，最多采样 24 次，按指数衰减累积透射率和散射光。每个采样点查询太阳阴影贴图，并沿光源方向再取一次雾密度，近似雾团的自遮挡。远处逐渐过渡为距离雾。
+- 可在配置 CMake 时用 -DLSYS_OUT=目录 指定可执行文件和着色器的输出路径，默认仍为项目下的 Release。
+
+从项目根目录运行 `.\Release\LSystemTree.exe --capture-demo build/demo-check`，可在空目录中导出第 0、6、14、23、33、40 秒的有雾与无雾对照图。启用 `LSYS_BUILD_TESTS` 后，运行 CTest 前请同时编译 `TreeGeometryChecks` 和 `PresentationChecks`。
+
 ### 树形优化与版本对比
 
 启动时显示带叶片的第 4 步最终版，场景停在夏季。四步优化依次是新骨架、枝条粗细与长度分级、沿细枝分布叶片、细化枝干和叶片网格。
@@ -112,7 +129,7 @@ VS2022 的生成器名称是 `Visual Studio 17 2022`。不要共用不同生成�
 
 ```powershell
 cmake --preset vs2019-x64 -DLSYS_BUILD_TESTS=ON
-cmake --build build/vs2019-x64 --config Debug --target TreeGeometryChecks --parallel
+cmake --build build/vs2019-x64 --config Debug --target TreeGeometryChecks PresentationChecks --parallel
 ctest --test-dir build/vs2019-x64 -C Debug --output-on-failure
 ```
 

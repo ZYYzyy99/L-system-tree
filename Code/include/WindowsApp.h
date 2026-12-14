@@ -1,6 +1,7 @@
 #pragma once
 #include <GLFW/glfw3.h>
 #include "Camera.h"
+#include "Presentation.h"
 #include "DebugUI.h"
 #include "Decor.h"
 #include "FallingLeaves.h"
@@ -31,6 +32,7 @@ public:
     bool captureSakura(const std::string& directory);
     bool captureReview(const std::string& directory);
     bool captureDecor(const std::string& directory);   // 点缀 before/after + 四季截图
+    bool captureDemo(const std::string& directory);
     void run();
     void setWindSpeed(float speed) { windSpeed_ = speed; }   // --wind 命令行（capture 模式）用
     void setDecorEnabled(bool on) { decorEnabled_ = on; }    // --no-decor：A/B 对比用
@@ -54,6 +56,8 @@ private:
     int  height_ = 900;
     bool initialized_ = false;
 
+    GLuint fogVolume_ = 0;
+    Presentation presentation_;
     Camera       camera_;
     Tree         tree_;
     LSystemParams params_;

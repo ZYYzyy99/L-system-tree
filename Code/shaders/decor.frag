@@ -12,8 +12,6 @@ uniform vec3  uLightDir;
 uniform vec3  uLightColor;
 uniform vec3  uCameraPos;
 uniform vec3  uAmbient;
-uniform vec3  uFogColor;
-uniform float uFogDensity;
 uniform float uExposure;
 
 uniform sampler2D uShadowMap;
@@ -89,6 +87,7 @@ float shadowFactor(vec3 N) {
     return sum / float(count);
 }
 
+#include "fog.glsl"
 void main() {
     vec3 N = normalize(vNormal);
     if (!gl_FrontFacing) N = -N;               // 叶片/花瓣是单面薄片：背面朝相机时翻转法线
@@ -193,10 +192,6 @@ void main() {
                + uLightColor * spec
                + albedo * uLightColor * back * transmission * (0.4 + 0.6 * shadow);
 
-    // 雾：远处点缀沉入大气，和地面/树保持同一深度观感
-    float dist = length(uCameraPos - wp);
-    float fog  = 1.0 - exp(-uFogDensity * dist);
-    color = mix(color, uFogColor, clamp(fog, 0.0, 0.85));
 
     // 色彩分级：曝光 -> ACES -> gamma -> 饱和度恢复
     color *= uExposure;
@@ -205,5 +200,5 @@ void main() {
     float luma = dot(color, vec3(0.2126, 0.7152, 0.0722));
     color = mix(vec3(luma), color, 1.20);
 
-    FragColor = vec4(color, 1.0);
+    FragColor = vec4(atmosphere(color, vWorldPos), 1.0);
 }

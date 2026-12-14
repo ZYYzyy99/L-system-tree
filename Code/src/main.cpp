@@ -11,7 +11,7 @@ int main(int argc, char** argv) {
 
     for (int i = 1; i < argc; ++i) {
         const std::string arg = argv[i];
-        if (arg == "--capture-review" || arg == "--capture-sakura" || arg == "--capture-decor") {
+        if (arg == "--capture-demo" || arg == "--capture-review" || arg == "--capture-sakura" || arg == "--capture-decor") {
             if (i + 1 >= argc) { std::fprintf(stderr, "[Args] %s needs an output directory\n", arg.c_str()); return 2; }
             mode = arg;
             dir = argv[++i];
@@ -21,7 +21,7 @@ int main(int argc, char** argv) {
             decor = false;
         } else {
             std::fprintf(stderr,
-                "usage: LSystemTree [--capture-review|--capture-sakura|--capture-decor <dir>] "
+                "usage: LSystemTree [--capture-demo|--capture-review|--capture-sakura|--capture-decor <dir>] "
                 "[--wind <m/s>] [--no-decor]\n");
             return 2;
         }
@@ -33,7 +33,8 @@ int main(int argc, char** argv) {
     app.setDecorEnabled(decor);
 
     if (!mode.empty()) {
-        const bool ok = mode == "--capture-review" ? app.captureReview(dir)
+        const bool ok = mode == "--capture-demo" ? app.captureDemo(dir)
+                      : mode == "--capture-review" ? app.captureReview(dir)
                       : mode == "--capture-sakura" ? app.captureSakura(dir)
                                                    : app.captureDecor(dir);
         app.shutdown();
