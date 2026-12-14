@@ -520,7 +520,7 @@ void WindowsApp::shadowPass(const glm::mat4& lightMat, const SeasonLook& look, i
         crownR = std::max(crownR, glm::length(glm::vec2(s.position.x, s.position.z)));
     tree_.drawTrunk();
 
-    // 环境点缀：石头（封闭网格，前向剔除减少 peter-panning）/ 灌木（双面叶卡 + alpha 裁剪）
+    // 环境点缀：石头和灌木均用实际网格投影
     // 画进 shadow map 之后，石头和灌木才会在地面和彼此身上留下影子
     if (decorEnabled_ && !decor_.empty()) {
         depthDecorShader_.use();
@@ -535,9 +535,6 @@ void WindowsApp::shadowPass(const glm::mat4& lightMat, const SeasonLook& look, i
         decor_.drawRocks();
         glDisable(GL_CULL_FACE);
         depthDecorShader_.set("uKind", 1);
-        depthDecorShader_.set("uTex", 0);
-        depthDecorShader_.set("uAlphaCutoff", 0.45f);
-        leafTex_[indexA].bind(0);
         decor_.drawShrubs();
     }
 
@@ -628,7 +625,7 @@ void WindowsApp::drawDecor(const glm::mat4& vp, const glm::mat4& lightMat, const
     decorShader_.set("uSnowAmount", snowCover);
     decorShader_.set("uSnowColor", glm::vec3(0.88f, 0.92f, 0.98f));
 
-    // 灌木叶卡复用树冠叶片贴图（四季 A/B 交叉淡入），颜色与树冠严格同季
+    // 灌木采样树冠叶色（四季 A/B 交叉淡入），颜色与树冠严格同季
     leafTex_[indexA].bind(0);
     leafTex_[indexB].bind(1);
     decorShader_.set("uTexA", 0);

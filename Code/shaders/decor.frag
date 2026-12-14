@@ -117,40 +117,27 @@ void main() {
         float moss = smoothstep(0.36, 0.78, fbm2(wp.xz * 1.1 + 5.1))
                    * smoothstep(0.12, 0.75, N.y) * (1.0 - uSnowAmount);
         vec3 mossColor = vec3(0.20, 0.30, 0.12) * (0.85 + 0.55 * grain);
-        albedo = mix(base, mossColor, moss * 0.85);
+        albedo = mix(base, mossColor, moss * 0.53);
 
         albedo *= mix(0.34, 1.0, pow(ao, 1.6));      // 底部/缝隙强压暗，石头才"坐得住"
         float snow = smoothstep(0.30, 0.85, N.y) * uSnowAmount;
         albedo = mix(albedo, uSnowColor, snow * 0.92);
         shininess = 24.0; specStrength = 0.08;
     } else if (uKind == 1) {
-        // ---------------- 灌木：叶卡（贴图+alpha）/ 枝干 / 内部叶团 ----------------
         float tag = vUV.y;
         if (tag < 1.0) {
-            // 叶卡：uv 直接是叶片贴图坐标；alpha 裁掉方形边角，得到真实叶形轮廓
-            vec4 tex = mix(texture(uTexA, vUV), texture(uTexB, vUV), uBlend);
-            if (tex.a < 0.45) discard;
-            // 压暗 + 降低饱和度：灌木紧贴地面、没有树冠的自阴影，直接用树冠叶色会发白
-            vec3 leaf = tex.rgb * (0.55 + 0.32 * fract(vLook.z * 5.7));
-            leaf = mix(leaf, leaf * vec3(1.05, 0.92, 0.70),
-                       smoothstep(0.50, 1.0, fract(vLook.z * 3.17)) * 0.30);
-            leaf = mix(leaf, leaf * vec3(0.95, 0.85, 0.65), uDryness * 0.35);
-            // 冬季把残留枯叶往灰褐色压：避免暖阳把干叶照成橙红色
-            float luma = dot(leaf, vec3(0.299, 0.587, 0.114));
-            leaf = mix(leaf, vec3(luma) * vec3(0.86, 0.83, 0.78), uSnowAmount * 0.60);
-            // 越靠近地面越暗：给草丛/石头一个自然的接触阴影
-            leaf *= mix(0.68, 1.0, smoothstep(0.04, 0.55, wp.y));
-            albedo = leaf * mix(0.70, 1.0, ao);
-            transmission = 0.14;
-            ambientBoost = 1.05;
-        } else if (tag < 2.0) {
-            albedo = vec3(0.24, 0.18, 0.11) * mix(0.70, 1.0, ao);   // 枝条
-            ambientBoost = 1.30;
+            // 只取季节贴图中央的叶色，轮廓由折叶网格和阴影共用。
+            vec2 uv = vec2(0.5) + (vUV - 0.5) * vec2(0.18, 0.38);
+            vec3 pigment = mix(texture(uTexA, uv), texture(uTexB, uv), uBlend).rgb;
+            vec3 leaf = mix(uFoliageColor * vec3(0.38, 0.58, 0.33), pigment, 0.42);
+            leaf *= 0.68 + 0.26 * fract(vLook.z * 5.7);
+            leaf *= 0.86 + 0.19 * tag + 0.09 * smoothstep(0.47, 0.5, 0.5-abs(vUV.x-0.5));
+            albedo = leaf * ao * mix(0.64, 1.0, smoothstep(0.0, 0.5, wp.y));
+            transmission = 0.11;
+            ambientBoost = 1.15;
         } else {
-            // 内部叶团：带噪声的深绿（不是光滑球面），只从叶隙里露一点
-            float n = vnoise(wp.xz * 5.0 + wp.y * 3.0);
-            albedo = uFoliageColor * (0.70 + 0.35 * n) * mix(0.70, 1.0, ao);
-            ambientBoost = 1.40;
+            albedo = vec3(0.19, 0.125, 0.07) * ao;
+            ambientBoost = 1.30;
         }
         float snow = smoothstep(0.40, 0.90, N.y) * uSnowAmount * (tag < 1.0 ? 0.85 : 0.0);
         albedo = mix(albedo, uSnowColor, snow);

@@ -3,7 +3,6 @@
 // 只写深度，主渲染时由 decor.frag 的 shadowFactor 采样，于是石头/灌木能投下影子
 layout(location = 0) in vec3 aPos;
 layout(location = 1) in vec3 aNormal;
-layout(location = 2) in vec2 aUV;
 layout(location = 3) in vec3 aInstPos;
 layout(location = 4) in vec4 aInstXform;
 layout(location = 5) in vec3 aInstLook;
@@ -14,7 +13,6 @@ uniform float uWindSpeed;
 uniform float uTime;
 uniform int   uKind;          // 0=石头（静止） 1=灌木（随摆）
 
-out vec2 vUV;
 
 float hash12(vec2 p) {
     vec3 p3 = fract(vec3(p.xyx) * 0.1031);
@@ -43,6 +41,5 @@ void main() {
                   * (0.006 * aInstLook.y * uWindSpeed * h * h);
     }
 
-    vUV = aUV;
     gl_Position = uLightSpace * vec4(world, 1.0);
 }

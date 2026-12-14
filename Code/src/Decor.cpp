@@ -75,7 +75,7 @@ float fbm3(const glm::vec3& p, uint32_t seed, int octaves) {
 }
 
 // ---------------------------------------------------------------------------
-//  低模球（二十面体细分）：石头、灌木内核共用
+//  低模球（二十面体细分）：石头轮廓的基础网格
 // ---------------------------------------------------------------------------
 void makeIcosphere(int level, std::vector<glm::vec3>& pos, std::vector<uint32_t>& idx) {
     const float t = (1.0f + std::sqrt(5.0f)) * 0.5f;
@@ -170,39 +170,31 @@ void addQuad(std::vector<Vertex>& verts, std::vector<uint32_t>& idx,
     idx.insert(idx.end(), {base, base + 1, base + 2, base, base + 2, base + 3});
 }
 
-// 取一个与 n 垂直的右手基底（n 接近竖直时换参考轴，避免退化）
-void orthoBasis(const glm::vec3& n, glm::vec3& u, glm::vec3& v) {
-    const glm::vec3 ref = (std::fabs(n.y) < 0.9f) ? glm::vec3(0.0f, 1.0f, 0.0f)
-                                                  : glm::vec3(1.0f, 0.0f, 0.0f);
-    u = glm::normalize(glm::cross(ref, n));
-    v = glm::normalize(glm::cross(n, u));
-}
-
-// ---------------------------------------------------------------------------
-//  石头网格：球面细分 + 径向噪声，底部压平成"坐"在地里的卵石；
-//  逐面平坦法线 —— 低模棱面比光滑球面更像真的碎岩，也避免"塑料球"观感
-// ---------------------------------------------------------------------------
-void buildRockMesh(Mesh& mesh, uint32_t seed, float roughness) {
+// 用多个切面限制岩石外轮廓，再叠加小尺度风化，避免径向噪声产生尖刺。
+void buildRockMesh(Mesh& mesh, uint32_t seed, float height, float bevel, float slope) {
     std::vector<glm::vec3> pos;
     std::vector<uint32_t> idx;
-    makeIcosphere(2, pos, idx);          // 162 顶点 / 320 三角形，轮廓足够
-
+    makeIcosphere(3, pos, idx);
     for (auto& d : pos) {
-        // 低频鼓包决定整体形状，高频碎屑决定表面小起伏
-        const float lumps = fbm3(d * 1.7f + glm::vec3((float)(seed % 97u) * 0.11f), seed, 3) - 0.5f;
-        const float chips = fbm3(d * 4.9f, seed + 71u, 2) - 0.5f;
-        const float r = 1.0f + roughness * (1.05f * lumps + 0.50f * chips)
-                             + 0.10f * (fbm3(d * 9.0f, seed + 7u, 2) - 0.5f);
-        glm::vec3 p = d * r;
-        p.y *= 0.72f;                                          // 略扁，像卧石
-        if (p.y < -0.52f) p.y = -0.52f + (p.y + 0.52f) * 0.22f; // 底部压平：埋进地面
-        p.y += 0.10f;
-        d = p;
+        // 平滑求交：bevel 越大，切面之间的过渡越圆润。
+        float bound = 1.0f;
+        auto cut = [&](float plane) {
+            const float h = std::max(0.0f, bevel - std::abs(bound - plane));
+            bound = std::max(bound, plane) + h * h / (4.0f * bevel);
+        };
+        cut((d.y + slope * d.x - 0.13f * d.z) / 0.78f);
+        cut((d.x + 0.21f * d.y + 0.17f * d.z) / 0.85f);
+        cut((-d.x + 0.34f * d.y - 0.21f * d.z) / 0.90f);
+        cut(std::abs(d.z + 0.24f * d.x) / 0.83f);
+        const float wear = fbm3(d * 2.7f, seed, 3) - 0.5f;
+        d *= (1.0f + 0.16f * wear) / bound;
+        d.y = d.y * height + 0.10f;
     }
 
     fixWinding(pos, idx);
 
-    // 角落法线 = 面法线（平坦着色），长度按顶点高度烘焙 AO
+    std::vector<glm::vec3> smooth;
+    computeNormals(pos, idx, smooth);
     std::vector<Vertex> verts;
     verts.reserve(idx.size());
     for (size_t i = 0; i + 2 < idx.size(); i += 3) {
@@ -211,14 +203,14 @@ void buildRockMesh(Mesh& mesh, uint32_t seed, float roughness) {
         const glm::vec3& c = pos[idx[i + 2]];
         const glm::vec3 n = glm::normalize(glm::cross(b - a, c - a));
 
-        auto corner = [&](const glm::vec3& p) {
+        auto corner = [&](uint32_t id) {
+            const auto& p = pos[id];
+            const glm::vec3 normal = glm::normalize(glm::mix(n, smooth[id], 0.74f));
             const float h  = glm::clamp(p.y * 0.5f + 0.5f, 0.0f, 1.0f);
             const float ao = 0.45f + 0.55f * glm::smoothstep(0.05f, 0.80f, h);
-            return Vertex{p, n * ao, {0.0f, h}};
+            return Vertex{p, normal * ao, {0.0f, h}};
         };
-        verts.push_back(corner(a));
-        verts.push_back(corner(b));
-        verts.push_back(corner(c));
+        for (int j = 0; j < 3; ++j) verts.push_back(corner(idx[i + j]));
     }
     std::vector<uint32_t> flatIdx(verts.size());
     for (size_t i = 0; i < flatIdx.size(); ++i) flatIdx[i] = (uint32_t)i;
@@ -226,81 +218,70 @@ void buildRockMesh(Mesh& mesh, uint32_t seed, float roughness) {
 }
 
 // ---------------------------------------------------------------------------
-//  灌木网格：深色内核补体积 + 几根短枝 + 球壳上贴着树冠叶片贴图的叶卡
-//  叶卡 uv.y 落在 [0,0.99]（= 叶片贴图坐标），1.5/2.5 是枝干/内核的部件标记
-// ---------------------------------------------------------------------------
-void addLeafCard(std::vector<Vertex>& verts, std::vector<uint32_t>& idx,
-                 const glm::vec3& center, const glm::vec3& uAxis, const glm::vec3& vAxis,
-                 const glm::vec3& normal, float ao) {
-    const uint32_t base = (uint32_t)verts.size();
-    const glm::vec3 n = normal * ao;
-    verts.push_back({center - uAxis - vAxis, n, {0.0f, 0.0f}});
-    verts.push_back({center + uAxis - vAxis, n, {1.0f, 0.0f}});
-    verts.push_back({center + uAxis + vAxis, n, {1.0f, 0.99f}});
-    verts.push_back({center - uAxis + vAxis, n, {0.0f, 0.99f}});
-    idx.insert(idx.end(), {base, base + 1, base + 2, base, base + 2, base + 3});
-}
-
-void buildShrubMesh(Mesh& mesh, uint32_t seed, int leafCount, float dome, float coreRadius) {
+// 灌木从根部抽出多根弯枝，侧梢上成对长叶。叶缘和中脉直接由网格塑形。
+void buildShrubMesh(Mesh& mesh, uint32_t seed, int shoots, float height) {
     std::mt19937 rng(seed);
-    std::uniform_real_distribution<float> u01(0.0f, 1.0f);
-
+    std::uniform_real_distribution<float> random(0.0f, 1.0f);
+    auto rnd = [&]() { return random(rng); };
     std::vector<Vertex> verts;
     std::vector<uint32_t> idx;
-
-    // ① 内核：压扁的低模球，填补叶隙、让灌木有体积（uv.y=2.5 → 深色叶团）
-    {
-        std::vector<glm::vec3> pos;
-        std::vector<uint32_t> coreIdx;
-        makeIcosphere(1, pos, coreIdx);
-        fixWinding(pos, coreIdx);
-        std::vector<glm::vec3> nrm;
-        computeNormals(pos, coreIdx, nrm);
-
-        const uint32_t base = (uint32_t)verts.size();
-        for (size_t i = 0; i < pos.size(); ++i) {
-            // 径向噪声把内核做成不规则团块（不是光滑球），只在叶隙里露出
-            const float bump = 0.82f + 0.36f * valueNoise(pos[i] * 2.4f, seed + 13u);
-            glm::vec3 p = pos[i] * bump * glm::vec3(coreRadius, coreRadius * 0.80f, coreRadius);
-            p.y += coreRadius * 0.62f;
-            verts.push_back({p, nrm[i] * 0.62f, {0.5f, 2.5f}});
+    const glm::vec3 up(0, 1, 0);
+    auto stem = [&](glm::vec3 a, glm::vec3 b, float width) {
+        const glm::vec3 axis = glm::normalize(b - a);
+        const glm::vec3 u = glm::normalize(glm::cross(axis, up));
+        const glm::vec3 v = glm::cross(axis, u);
+        const glm::vec3 mid = (a + b) * 0.5f, half = (b - a) * 0.5f;
+        addQuad(verts, idx, mid, width*u, half, -v, 0.8f, 1.5f, 0);
+        addQuad(verts, idx, mid, width*v, half,  u, 0.8f, 1.5f, 0);
+    };
+    auto leaf = [&](glm::vec3 base, glm::vec3 dir, float len, float light) {
+        const glm::vec3 side = glm::normalize(glm::cross(dir, up));
+        const glm::vec3 n = glm::normalize(glm::cross(side, dir));
+        const uint32_t start = (uint32_t)verts.size();
+        for (int k = 0; k <= 4; ++k) {
+            const float t = 0.25f * k;
+            const float w = (k == 0 || k == 4) ? 0.0f : 0.32f * std::sin(kPi * t);
+            const glm::vec3 p = base + len * (t * dir + (0.42f*t - 0.51f*t*t)*up);
+            for (int j = -1; j <= 1; ++j) {
+                const glm::vec3 normal = glm::normalize(n + 0.32f*j*side + (t-0.5f)*dir);
+                verts.push_back({p + len*w*(float(j)*side - (j ? 0.25f : 0.0f)*n),
+                                 normal * light, {0.5f + 0.5f*j, 0.99f*t}});
+            }
+            if (!k) continue;
+            for (uint32_t j = 0; j < 2; ++j) {
+                const uint32_t a = start + 3*(k-1) + j;
+                if (k > 1) idx.insert(idx.end(), {a,a+1,a+3});
+                if (k < 4) idx.insert(idx.end(), {a+1,a+4,a+3});
+            }
         }
-        for (uint32_t i : coreIdx) idx.push_back(base + i);
+    };
+    for (int i = 0; i < shoots; ++i) {
+        const float angle = i * 2.39996f + 0.35f * rnd();
+        const glm::vec3 radial(std::cos(angle), 0, std::sin(angle));
+        const glm::vec3 side = glm::cross(radial, up);
+        const float reach = 0.13f + 0.62f * i / (shoots-1);
+        const float rise = height * (1.0f - 0.77f*reach) * (0.78f + 0.35f*rnd());
+        glm::vec3 a = radial * 0.055f;
+        for (int k = 1; k <= 6; ++k) {
+            const float t = k / 6.0f;
+            const glm::vec3 b = radial * (0.055f + reach*t*(1.35f-0.35f*t))
+                              + up * (rise*t) + side * (0.05f*(rnd()-0.5f));
+            stem(a,b,0.011f - 0.008f*t);
+            a = b;
+            const glm::vec3 outward = glm::normalize(radial*0.62f + side*(k%2 ? 1.f : -1.f));
+            const glm::vec3 twig = outward * (0.22f - 0.12f*t) + up*(0.05f + 0.09f*rnd());
+            stem(b,b+twig,0.0035f);
+            for (int pair = 0; pair < 3; ++pair) {
+                const glm::vec3 origin = b + twig * ((pair+1)/3.0f);
+                for (float sign : {-1.f,1.f}) {
+                    const glm::vec3 dir = glm::normalize(outward * (0.45f + 0.25f*pair)
+                        + sign*glm::cross(outward,up) + up*(0.12f+0.96f*rnd()));
+                    leaf(origin, dir, 0.105f + 0.071f*rnd(), 0.56f + 0.34f*t + 0.10f*rnd());
+                }
+            }
+            leaf(b+twig, glm::normalize(twig), 0.13f, 0.68f + 0.32f*t);
+        }
     }
-
-    // ② 短枝：从根部斜向叶团内部（短、细、藏在叶里，不形成"蜘蛛腿"）
-    for (int i = 0; i < 5; ++i) {
-        const float a = 2.0f * kPi * (float)i / 5.0f + u01(rng) * 0.5f;
-        const float len = dome * (0.34f + 0.20f * u01(rng));
-        const glm::vec3 dir = glm::normalize(glm::vec3(std::cos(a) * 0.50f, 1.0f, std::sin(a) * 0.50f));
-        glm::vec3 u, v;
-        orthoBasis(dir, u, v);
-        addQuad(verts, idx, dir * (len * 0.5f), u * 0.009f, dir * (len * 0.5f),
-                v, 0.65f, 1.5f, u01(rng));
-    }
-
-    // ③ 叶卡：球体内部到外层的随机朝向带 alpha 叶片（外层亮、内层暗）
-    for (int i = 0; i < leafCount; ++i) {
-        const float t   = std::sqrt(u01(rng));                    // 半球内按面积均匀
-        const float ang = 2.0f * kPi * u01(rng);
-        const float y   = 0.05f + 0.95f * t;
-        const float rxz = std::sqrt(std::max(0.0f, 1.0f - y * y)) * (0.70f + 0.40f * u01(rng));
-        const glm::vec3 dir(std::cos(ang) * rxz, y, std::sin(ang) * rxz);
-
-        // 0.45~1.0 的球壳：内外都有叶片，从侧面看叶团不"空"
-        const glm::vec3 center = dir * (dome * (0.45f + 0.55f * u01(rng)));
-        glm::vec3 n = glm::normalize(dir + glm::vec3(u01(rng) - 0.5f,
-                                                     u01(rng) - 0.5f,
-                                                     u01(rng) - 0.5f) * 0.85f);
-        glm::vec3 u, v;
-        orthoBasis(n, u, v);
-
-        const float hw = 0.115f + 0.060f * u01(rng);              // 叶卡半宽
-        const float hh = 0.130f + 0.070f * u01(rng);              // 叶卡半高
-        const float ao = 0.55f + 0.45f * glm::clamp(t * 1.15f, 0.0f, 1.0f);
-        addLeafCard(verts, idx, center, u * hw, v * hh, n, ao);
-    }
-
     mesh.upload(verts, idx);
 }
 
@@ -414,7 +395,7 @@ void appendShadowQuad(std::vector<Vertex>& verts, std::vector<uint32_t>& idx,
     const float cotElev = glm::clamp(glm::length(lightXZ) / std::max(sunDir.y, 0.15f), 0.0f, 2.6f);
     // 贴片要明显大于物体脚印：物体把中间挡掉后，只有露在轮廓外的一圈"根部暗部"看得见，
 // 那一圈才是"站在地上"的关键；再沿光向整体挪一点，让影子偏向背光侧
-    const float footprint = isRock ? std::max(scale.x, scale.z) * 1.28f : scale.x * 1.20f;
+    const float footprint = isRock ? std::max(scale.x, scale.z) * 1.28f : scale.x * 0.83f;
     const float height    = isRock ? scale.y * 1.00f : scale.y * 0.95f;
     const float offset    = (isRock ? 0.18f : 0.14f) * cotElev * height;   // 沿光向"拽"出来的距离
     const float stretch   = 1.0f + 0.30f * cotElev;
@@ -440,11 +421,11 @@ void appendShadowQuad(std::vector<Vertex>& verts, std::vector<uint32_t>& idx,
 void Decor::build(const DecorParams& p) {
     // 网格只在第一次构建：之后调参只重传实例数据，拖动滑块不会卡
     if (!meshesReady_) {
-        buildRockMesh(rockMeshes_[0], 17u,  0.95f);
-        buildRockMesh(rockMeshes_[1], 53u,  0.62f);
-        buildRockMesh(rockMeshes_[2], 111u, 1.25f);
-        buildShrubMesh(shrubMeshes_[0], 29u, 260, 0.95f, 0.30f);   // 密叶
-        buildShrubMesh(shrubMeshes_[1], 91u, 180, 0.82f, 0.24f);   // 疏叶
+        buildRockMesh(rockMeshes_[0], 17u,  0.60f, 0.16f,  0.18f);
+        buildRockMesh(rockMeshes_[1], 53u,  0.92f, 0.55f, -0.08f);
+        buildRockMesh(rockMeshes_[2], 111u, 0.88f, 0.09f, -0.43f);
+        buildShrubMesh(shrubMeshes_[0], 29u, 16, 0.90f);   // 密叶
+        buildShrubMesh(shrubMeshes_[1], 91u, 12, 0.66f);   // 疏叶
         buildFlowerMesh(flowerMesh_);
         meshesReady_ = true;
     }
@@ -480,7 +461,7 @@ void Decor::build(const DecorParams& p) {
             const float qd = glm::length(q);
             if (qd < inner || qd > outer) continue;
 
-            const float s = rnd(0.16f, 0.50f) * rockScale;
+            const float s = (i == 0 ? rnd(0.16f, 0.32f) : rnd(0.045f, 0.14f)) * rockScale;
             const float foot = s * 1.15f;
             if (!clearOf(occupied, q, foot * 0.70f)) continue;
 
@@ -488,7 +469,7 @@ void Decor::build(const DecorParams& p) {
             const glm::vec3 scale(s * rnd(0.85f, 1.35f), s * rnd(0.55f, 1.00f), s * rnd(0.85f, 1.35f));
             const float yaw = rnd(0.0f, 2.0f * kPi);
             const int variant = std::min(kRockVariants - 1, (int)(u01(rng) * (float)kRockVariants));
-            pushInstance(rockData[variant], glm::vec3(q.x, -0.08f * s, q.y), scale,
+            pushInstance(rockData[variant], glm::vec3(q.x, -0.14f * s, q.y), scale,
                          yaw, u01(rng), 0.0f, u01(rng));
 
             occupied.push_back({q, foot * 0.95f});
@@ -508,11 +489,11 @@ void Decor::build(const DecorParams& p) {
             if (qd < inner || qd > outer) continue;
             if (!clearOf(occupied, q, 0.65f)) continue;
 
-            const float sxz = rnd(0.50f, 0.85f);
-            const float sy  = rnd(0.55f, 1.05f);
+            const float sxz = rnd(0.40f, 0.78f);
+            const float sy  = sxz * rnd(0.62f, 1.12f);
             const int variant = (u01(rng) < 0.55f) ? 0 : 1;
             pushInstance(shrubData[variant], glm::vec3(q.x, 0.0f, q.y),
-                         glm::vec3(sxz, sy, sxz), rnd(0.0f, 2.0f * kPi),
+                         glm::vec3(sxz, sy, sxz * rnd(0.68f, 1.0f)), rnd(0.0f, 2.0f * kPi),
                          u01(rng), 0.35f, u01(rng));   // 灌木摆幅比野花小
 
             occupied.push_back({q, 0.55f});
@@ -572,7 +553,7 @@ void Decor::build(const DecorParams& p) {
         for (size_t i = 0; i + kStride <= shrubVariant.size(); i += kStride) {
             const glm::vec3 pos(shrubVariant[i], shrubVariant[i + 1], shrubVariant[i + 2]);
             const glm::vec3 scl(shrubVariant[i + 3], shrubVariant[i + 4], shrubVariant[i + 5]);
-            appendShadowQuad(shadowVerts, shadowIdx, pos, scl, false, shadowSun_, 0.85f);
+            appendShadowQuad(shadowVerts, shadowIdx, pos, scl, false, shadowSun_, 0.46f);
         }
     }
     shadowMesh_.upload(shadowVerts, shadowIdx);
