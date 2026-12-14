@@ -11,7 +11,9 @@ out vec4 FragColor;
 uniform vec3  uLightDir;
 uniform vec3  uLightColor;
 uniform vec3  uCameraPos;
-uniform vec3  uAmbient;
+uniform vec3  uSkyAmbient;
+uniform vec3  uGroundAmbient;
+// 雾相关 uniform（颜色/密度/体积雾等）统一由下方 fog.glsl 的 include 提供
 uniform float uExposure;
 
 uniform sampler2D uShadowMap;
@@ -66,25 +68,35 @@ vec3 tonemapACES(vec3 x) {
     return clamp((x * (a * x + b)) / (x * (c * x + d) + e), 0.0, 1.0);
 }
 
-// ---- PCF 软阴影（与 leaf/grass 同款，让点缀接收树冠阴影） ----
+// ---- 旋转 Poisson disk 软阴影（与 mesh/leaf/grass 同款，让点缀接收树冠阴影） ----
+const vec2 kPoissonDisk[16] = vec2[16](
+    vec2(-0.94201624, -0.39906216), vec2( 0.94558609, -0.76890725),
+    vec2(-0.09418410, -0.92938870), vec2( 0.34495938,  0.29387760),
+    vec2(-0.91588581,  0.45771432), vec2(-0.81544232, -0.87912464),
+    vec2(-0.38277543,  0.27676845), vec2( 0.97484398,  0.75648379),
+    vec2( 0.44323325, -0.97511554), vec2( 0.53742981, -0.47373420),
+    vec2(-0.26496911, -0.41893023), vec2( 0.79197514,  0.19090188),
+    vec2(-0.24188840,  0.99706507), vec2(-0.81409955,  0.91437590),
+    vec2( 0.19984126,  0.78641367), vec2( 0.14383161, -0.14100790));
+
 float shadowFactor(vec3 N) {
     if (uShadowEnabled == 0) return 1.0;
     vec3 proj = vLightSpacePos.xyz / vLightSpacePos.w;
     proj = proj * 0.5 + 0.5;
     if (proj.z > 1.0 || proj.x < 0.0 || proj.x > 1.0 ||
         proj.y < 0.0 || proj.y > 1.0) return 1.0;
-
     float bias = max(uShadowBias * (1.0 - dot(N, uLightDir)), uShadowBias * 0.2);
+    float angle = fract(sin(dot(gl_FragCoord.xy, vec2(12.9898, 78.233))) * 43758.5453) * 6.2831853;
+    float s = sin(angle), c = cos(angle);
+    mat2 rot = mat2(c, -s, s, c);
+    float radius = float(uPCFRadius) * 3.0;
     float sum = 0.0;
-    int count = 0;
-    for (int x = -uPCFRadius; x <= uPCFRadius; ++x) {
-        for (int y = -uPCFRadius; y <= uPCFRadius; ++y) {
-            float d = texture(uShadowMap, proj.xy + vec2(x, y) * uShadowTexel).r;
-            sum += (proj.z - bias > d) ? 0.0 : 1.0;
-            count++;
-        }
+    for (int i = 0; i < 16; ++i) {
+        vec2 offset = rot * kPoissonDisk[i] * radius;
+        float d = texture(uShadowMap, proj.xy + offset * uShadowTexel).r;
+        sum += (proj.z - bias > d) ? 0.0 : 1.0;
     }
-    return sum / float(count);
+    return sum / 16.0;
 }
 
 #include "fog.glsl"
@@ -104,12 +116,12 @@ void main() {
         // ---------------- 石头：层理 + 颗粒 + 成片苔藓 ----------------
         float strata = vnoise(vec2(wp.y * 2.6, (wp.x + wp.z) * 0.9));
         float grain  = fbm2(wp.xz * 4.5 + wp.y * 1.7);
-        float patch  = fbm2(wp.xz * 1.3 + 21.7);
+        float stonePatch = fbm2(wp.xz * 1.3 + 21.7);   // patch 是 GLSL 保留字，不能作变量名
         float speck  = vnoise(wp.xz * 30.0 + wp.y * 12.0);          // 细石粒
 
         vec3 base = mix(vec3(0.16, 0.155, 0.145), vec3(0.42, 0.40, 0.36), grain);
         base *= 0.58 + 0.62 * strata;                                // 层理沟槽
-        base *= 0.78 + 0.34 * patch;                                 // 大块深浅
+        base *= 0.78 + 0.34 * stonePatch;                            // 大块深浅
         base *= 0.88 + 0.22 * speck;
         base *= 0.85 + 0.30 * fract(vLook.z * 3.71);                 // 每颗石头底色略不同
 
@@ -174,7 +186,8 @@ void main() {
     float spec   = pow(max(dot(N, H), 0.0), shininess) * specStrength * shadow * ndl;
     float back   = max(dot(-N, L), 0.0);      // 背光：花瓣/叶片透光
 
-    vec3 color = uAmbient * albedo * ambientBoost
+    vec3 ambient = mix(uGroundAmbient, uSkyAmbient, N.y * 0.5 + 0.5) * albedo * ambientBoost;
+    vec3 color = ambient
                + albedo * uLightColor * ndl * shadow
                + uLightColor * spec
                + albedo * uLightColor * back * transmission * (0.4 + 0.6 * shadow);

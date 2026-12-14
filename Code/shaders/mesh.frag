@@ -14,7 +14,8 @@ uniform vec3  uBaseColor;
 uniform vec3  uLightDir;
 uniform vec3  uLightColor;
 uniform vec3  uCameraPos;
-uniform vec3  uAmbient;
+uniform vec3  uSkyAmbient;     // 半球环境光：法线朝上的天空补光（冷蓝）
+uniform vec3  uGroundAmbient;  // 半球环境光：法线朝下的地面反弹（偏暖/雪地冷亮）
 uniform float uShininess;
 
 uniform sampler2D uShadowMap;
@@ -85,7 +86,18 @@ vec3 tonemapACES(vec3 x) {
     return clamp((x * (a * x + b)) / (x * (c * x + d) + e), 0.0, 1.0);
 }
 
-// ---- 阴影：PCF 软阴影 ----
+// ---- 阴影：旋转 Poisson disk 软阴影 ----
+// 16 tap 比原来的 5x5 方阵更软、更省；逐像素旋转打散规则采样造成的条带。
+const vec2 kPoissonDisk[16] = vec2[16](
+    vec2(-0.94201624, -0.39906216), vec2( 0.94558609, -0.76890725),
+    vec2(-0.09418410, -0.92938870), vec2( 0.34495938,  0.29387760),
+    vec2(-0.91588581,  0.45771432), vec2(-0.81544232, -0.87912464),
+    vec2(-0.38277543,  0.27676845), vec2( 0.97484398,  0.75648379),
+    vec2( 0.44323325, -0.97511554), vec2( 0.53742981, -0.47373420),
+    vec2(-0.26496911, -0.41893023), vec2( 0.79197514,  0.19090188),
+    vec2(-0.24188840,  0.99706507), vec2(-0.81409955,  0.91437590),
+    vec2( 0.19984126,  0.78641367), vec2( 0.14383161, -0.14100790));
+
 float shadowFactor(vec3 N) {
     if (uShadowEnabled == 0) return 1.0;
     vec3 proj = vLightSpacePos.xyz / vLightSpacePos.w;
@@ -94,17 +106,18 @@ float shadowFactor(vec3 N) {
         proj.y < 0.0 || proj.y > 1.0) return 1.0;
 
     float bias = max(uShadowBias * (1.0 - dot(N, uLightDir)), uShadowBias * 0.2);
+    float angle = fract(sin(dot(gl_FragCoord.xy, vec2(12.9898, 78.233))) * 43758.5453) * 6.2831853;
+    float s = sin(angle), c = cos(angle);
+    mat2 rot = mat2(c, -s, s, c);
+    float radius = float(uPCFRadius) * 3.0;   // 2 -> 约 6 texel，树影边缘更软
 
     float sum = 0.0;
-    int count = 0;
-    for (int x = -uPCFRadius; x <= uPCFRadius; ++x) {
-        for (int y = -uPCFRadius; y <= uPCFRadius; ++y) {
-            float d = texture(uShadowMap, proj.xy + vec2(x, y) * uShadowTexel).r;
-            sum += (proj.z - bias > d) ? 0.0 : 1.0;
-            count++;
-        }
+    for (int i = 0; i < 16; ++i) {
+        vec2 offset = rot * kPoissonDisk[i] * radius;
+        float d = texture(uShadowMap, proj.xy + offset * uShadowTexel).r;
+        sum += (proj.z - bias > d) ? 0.0 : 1.0;
     }
-    return sum / float(count);
+    return sum / 16.0;
 }
 
 // ---- 由屏幕空间导数重建 TBN，把切线空间法线贴图转回世界空间 ----
@@ -180,7 +193,7 @@ void main() {
     // ② 地表季节覆盖：让裸土/积雪一片片长出来，交界处自然交错
 
     // ①b 根际泥土/树荫/贴近地面深色树皮（樱花树分支合入）
-// 根际的泥土、树荫和贴近地面的深色树皮，随主干粗细缩放。
+    // 根际的泥土、树荫和贴近地面的深色树皮，随主干粗细缩放。
     if (uRootRadius > 0.0) {
         float r = length(vWorldPos.xz) / uRootRadius;
         if (uUseNormalMap == 0 && r < 8.0) {
@@ -227,7 +240,7 @@ void main() {
     shadow = mix(shadow, 1.0, shadeExempt);
     */
 
-    vec3 ambient = uAmbient * albedo;
+    vec3 ambient = mix(uGroundAmbient, uSkyAmbient, N.y * 0.5 + 0.5) * albedo;
     vec3 diffuse = albedo * uLightColor * ndl * shadow;
     float spec   = pow(max(dot(N, H), 0.0), uShininess) * 0.12 * shadow * ndl;
     spec *= (1.0 - soilMask);          // 土壤不反光：圈内去掉高光，避免土面出现浅灰亮斑

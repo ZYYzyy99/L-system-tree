@@ -1,4 +1,4 @@
-﻿#pragma once
+#pragma once
 #include <glm/glm.hpp>
 
 // ---------------------------------------------------------------------------
@@ -10,7 +10,10 @@ struct SeasonLook {
     glm::vec3 groundTint{1.0f};
     glm::vec3 skyTint{1.0f};
     glm::vec3 sunColor{1.0f};
-    glm::vec3 ambient{0.26f, 0.29f, 0.35f};
+    glm::vec3 ambient{0.26f, 0.29f, 0.35f};          // 兼容樱花等着色器的旧环境光
+    glm::vec3 skyAmbient{0.26f, 0.31f, 0.40f};       // 半球环境光：天空侧（冷蓝）
+    glm::vec3 groundAmbient{0.28f, 0.30f, 0.25f};    // 半球环境光：地面反弹侧
+    glm::vec3 transmissionColor{1.05f, 1.20f, 0.60f};// 叶片透射的颜色乘子（按季节偏黄绿/橙红）
     glm::vec3 fogColor{0.74f, 0.84f, 0.94f};
     float leafDensity = 1.0f;
     float sunIntensity = 1.0f;

@@ -252,8 +252,8 @@ std::vector<unsigned char> ground(int size) {
 
 // ---------------------------------------------------------------------------
 std::array<std::vector<unsigned char>, 6> sky(int size, const glm::vec3& sunDirection) {
+    (void)sunDirection;   // 日轮/云受光已移到 skybox.frag 实时计算，cubemap 只存天空渐变
     std::array<std::vector<unsigned char>, 6> faces;
-    const glm::vec3 sun = glm::normalize(sunDirection);
 
     // 大气配色：天顶深蓝 -> 地平线泛白偏暖（薄雾散射），地面以下冷灰绿
     const float zenith[3]  = {0.10f, 0.28f, 0.62f};
@@ -262,7 +262,7 @@ std::array<std::vector<unsigned char>, 6> sky(int size, const glm::vec3& sunDire
 
     for (int f = 0; f < 6; ++f) {
         std::vector<unsigned char>& tex = faces[f];
-        tex.resize((size_t)size * size * 3);
+        tex.resize((size_t)size * size * 4);   // RGB + A（A = 云量，供 skybox.frag 区分云/天空）
 
         for (int y = 0; y < size; ++y) {
             for (int x = 0; x < size; ++x) {
@@ -281,9 +281,9 @@ std::array<std::vector<unsigned char>, 6> sky(int size, const glm::vec3& sunDire
                 dir = glm::normalize(dir);
 
                 const float h  = dir.y;
-                const float sd = std::max(0.0f, glm::dot(dir, sun));   // 与太阳方向的夹角余弦
 
                 float c[3];
+                float cloudMask = 0.0f;
                 if (h >= 0.0f) {
                     const float t = std::pow(std::clamp(h, 0.0f, 1.0f), 0.5f);
                     for (int i = 0; i < 3; ++i)
@@ -300,31 +300,22 @@ std::array<std::vector<unsigned char>, 6> sky(int size, const glm::vec3& sunDire
                     const float fine  = tileFbm((phi / 6.2831853f + 0.5f) * 14.0f, theta * 10.0f, 14, 3, 133, 0.50f);
                     const float cloud = 0.72f * std::clamp((main - 0.50f) / 0.30f, 0.0f, 1.0f)
                                       + 0.28f * std::clamp((fine - 0.58f) / 0.24f, 0.0f, 1.0f);
+                    // 云量写入 Alpha，云的受光/背光颜色交给 skybox.frag 按太阳方向合成；
+                    // RGB 只保留天空渐变，这样日轮周围的云可以被“烧穿”而不会留下白底。
                     const float horizonFade = std::clamp((h - 0.04f) / 0.26f, 0.0f, 1.0f);
-                    const float warm        = 0.6f * std::pow(sd, 8.0f);   // 云被太阳烘暖
-                    const float cloudShade[3] = {0.88f + warm, 0.90f + warm * 0.8f, 0.96f + warm * 0.5f};
-                    for (int i = 0; i < 3; ++i)
-                        c[i] += (cloudShade[i] - c[i]) * cloud * horizonFade;
+                    cloudMask = cloud * horizonFade;
                 } else {
                     const float t = std::pow(std::clamp(-h, 0.0f, 1.0f), 0.7f);
                     for (int i = 0; i < 3; ++i)
                         c[i] = horizon[i] + (below[i] - horizon[i]) * t;
                 }
 
-                // 太阳：极亮的日轮 + 暖色光晕，两级衰减让边缘柔和
-                c[0] += std::pow(sd, 1600.0f) * 3.5f;
-                c[1] += std::pow(sd, 1600.0f) * 3.2f;
-                c[2] += std::pow(sd, 1600.0f) * 2.6f;
-                c[0] += std::pow(sd, 32.0f)  * 0.45f;
-                c[1] += std::pow(sd, 32.0f)  * 0.38f;
-                c[2] += std::pow(sd, 32.0f)  * 0.28f;
-                c[0] += std::pow(sd, 6.0f)   * 0.10f;
-                c[1] += std::pow(sd, 6.0f)   * 0.08f;
-                c[2] += std::pow(sd, 6.0f)   * 0.05f;
-
+                // 日轮不烘焙进 cubemap：由 skybox.frag 按固定太阳方向实时计算，
+                // 避免与 shader 日轮叠成“双太阳”，也方便单独调核心/光晕。
+                const size_t base = ((size_t)y * size + x) * 4;
                 for (int i = 0; i < 3; ++i)
-                    tex[((size_t)y * size + x) * 3 + i] =
-                        (unsigned char)(std::clamp(c[i], 0.0f, 1.0f) * 255.0f);
+                    tex[base + i] = (unsigned char)(std::clamp(c[i], 0.0f, 1.0f) * 255.0f);
+                tex[base + 3] = (unsigned char)(std::clamp(cloudMask, 0.0f, 1.0f) * 255.0f);
             }
         }
     }
