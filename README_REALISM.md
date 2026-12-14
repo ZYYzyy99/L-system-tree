@@ -336,6 +336,7 @@ python tools\lighting_compare.py Demo\lighting\before Demo\lighting\after Demo\l
 - [树冠逆光 before/after](Demo/lighting/compare/compare-leaf-backlit.png)：叶片透射只在逆光视角明显，春季/夏季叶色更饱和，冬季裸枝可看到日轮从枝间透出。
 - [阴影面 before/after](Demo/lighting/compare/compare-shade-wide.png)：暖阳光 + 冷天空补光，树影边缘更软。
 - [树根地面 before/after](Demo/lighting/compare/compare-ground.png)：树干底部、草根和土壤圈不再死黑，秋季裸土与冬季雪影层次更清楚。
+- [草地接触阴影特写](Demo/lighting/compare/grass-contact-closeup.png)：右图草根/土壤有柔和的接地暗部，左图只有树影；强度刻意压低，不抢树影。
 - 完整数值见 [lighting_summary.md](Demo/lighting/compare/lighting_summary.md)：高光 clip 比例、暗部比例、R-B 色温代理、逐图差异与 FPS。
 
 > 说明：`--capture-lighting` 为光照对比关闭了飘雪粒子（地面积雪仍正常渲染），并固定 seed、风相位与相机，保证逐像素可复现；交互运行时飘雪不受影响。本机 capture 的中位帧率在 1600×900 下多数机位约 100–270 FPS；GPU 时钟/后台负载会让单次 FPS 有波动，最终以交互运行 UI 读数为准。PCF tap 数从 25 降到 16，阴影 pass 本身是减负的；草地接触阴影只增加两次 texture 采样，不增加 draw call。
