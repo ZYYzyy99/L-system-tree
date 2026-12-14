@@ -10,6 +10,15 @@ uniform vec3 uSunColor;        // 季节太阳色（已归一化）
 uniform float uSunSize;        // 日轮角半径（度）
 uniform float uSunIntensity;
 
+// ---- 可选层：大气/体积雾 ----
+// 雾是独立开关（F 键 / Atmosphere 面板）。关闭时 atmosphere() 在
+// uFogDensity<=0 处直接返回入参，天空与日轮等价于下面这套主体实现。
+uniform vec3 uCameraPos;
+uniform vec3 uLightDir;
+uniform sampler2D uShadowMap;
+uniform int uShadowEnabled;
+#include "fog.glsl"
+
 void main() {
     vec3 dir = normalize(vDir);
     vec4 sky = texture(uSky, dir);
@@ -67,5 +76,8 @@ void main() {
     }
     color = clamp(color, 0.0, 1.0);
 
+    // 可选大气层：放在日轮之后，雾开着时日轮被雾"蒙"住而不是被抹掉；
+    // 雾关闭时这里是恒等变换，天空与日轮完全回到主体版本。
+    color = atmosphere(color, uCameraPos + dir * 180.0);
     FragColor = vec4(color, 1.0);
 }

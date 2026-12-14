@@ -9,6 +9,8 @@
 // ---------------------------------------------------------------------------
 namespace proc {
 
+std::vector<unsigned char> fogVolume(int size); // single-channel periodic 3D fBm
+
 std::vector<unsigned char> bark(int size, int variant);   // RGB，可无缝平铺
 std::vector<unsigned char> barkNormal(int size, int variant); // RGB 切线空间法线贴图，与 bark 共用高度场
 std::vector<unsigned char> leaf(int size, int variant);   // RGBA，带 alpha

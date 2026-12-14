@@ -55,6 +55,8 @@ float shadowFactor(vec3 N) {
     return sum / 16.0;
 }
 
+uniform vec3 uCameraPos;
+#include "fog.glsl"
 void main() {
     // 逐叶颜色：基础草绿（整体调深）+ 较大明暗差（同种草不同株，深浅不一）
     vec3 albedo = uGrassColor * (0.60 + 0.30 * vSeed);
@@ -85,5 +87,5 @@ void main() {
     float luma = dot(color, vec3(0.2126f, 0.7152f, 0.0722f));
     color = mix(vec3(luma), color, 1.20f);
 
-    FragColor = vec4(color, 1.0);
+    FragColor = vec4(atmosphere(color, vWorld), 1.0);
 }

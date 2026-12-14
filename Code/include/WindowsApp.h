@@ -1,6 +1,7 @@
 #pragma once
 #include <GLFW/glfw3.h>
 #include "Camera.h"
+#include "Presentation.h"
 #include "DebugUI.h"
 #include "Decor.h"
 #include "FallingLeaves.h"
@@ -31,6 +32,7 @@ public:
     bool captureSakura(const std::string& directory);
     bool captureReview(const std::string& directory);
     bool captureDecor(const std::string& directory);   // 点缀 before/after + 四季截图
+    bool captureDemo(const std::string& directory);     // 四季镜头 + 雾演示（可选层）
     bool captureLighting(const std::string& directory); // 光照验收：四季 × 固定机位，含 FPS
     void run();
     void setWindSpeed(float speed) { windSpeed_ = speed; }   // --wind 命令行（capture 模式）用
@@ -45,6 +47,7 @@ private:
     void render();
     void shadowPass(const glm::mat4& lightMat, const SeasonLook& look, int indexA);
     void applyLighting(const Shader& sh, const SeasonLook& look, const glm::mat4& lightMat) const;
+    void applyFog(const Shader& sh, const SeasonLook& look) const;   // 可选层：雾 uniform 唯一出口
 
     static void onFramebufferSize(GLFWwindow* window, int w, int h);
     static void onKey(GLFWwindow* window, int key, int scancode, int action, int mods);
@@ -55,6 +58,8 @@ private:
     int  height_ = 900;
     bool initialized_ = false;
 
+    GLuint fogVolume_ = 0;
+    Presentation presentation_;
     Camera       camera_;
     Tree         tree_;
     LSystemParams params_;
@@ -85,7 +90,7 @@ private:
     float     windSpeed_ = 0.0f;   // 风速 (m/s)，UI Wind 滑块控制
     float     windTime_  = 0.0f;   // 风动画时间（每帧取 glfwGetTime）
     FallingLeaves falling_;        // 落叶粒子系统（量随风速，物理下落）
-    float soilRadius_  = 2.0f;   // 树根土壤圈半径（米）
+    float soilRadius_  = 0.0f;   // 树根土壤圈半径（米）
     float soilFeather_ = 0.12f;  // 土壤圈边缘过渡宽度（0~1，默认窄边不留绿雾）
     float grassDensity_ = 75.0f; // 土壤圈上的草密度（丛/m²，0 = 关闭）；每丛 5~8 片叶
     float grassHeight_  = 0.45f; // 草叶高度上限（米）；每株随机 [0.20, 上限]，不高不矮

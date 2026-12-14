@@ -78,6 +78,12 @@ typedef ptrdiff_t GLintptr;
 #ifndef GL_CLAMP_TO_BORDER
 #define GL_CLAMP_TO_BORDER 0x812D
 #endif
+#ifndef GL_R8
+#define GL_R8 0x8229
+#endif
+#ifndef GL_TEXTURE_3D
+#define GL_TEXTURE_3D 0x806F
+#endif
 #ifndef GL_TEXTURE_WRAP_R
 #define GL_TEXTURE_WRAP_R 0x8072
 #endif
@@ -143,6 +149,7 @@ typedef ptrdiff_t GLintptr;
     X(void, glUniformMatrix3fv, (GLint location, GLsizei count, GLboolean transpose, const GLfloat* value)) \
     X(void, glUniformMatrix4fv, (GLint location, GLsizei count, GLboolean transpose, const GLfloat* value)) \
     X(void, glActiveTexture, (GLenum texture))                                              \
+    X(void, glTexImage3D, (GLenum, GLint, GLint, GLsizei, GLsizei, GLsizei, GLint, GLenum, GLenum, const void*)) \
     X(void, glGenerateMipmap, (GLenum target))                                              \
     X(void, glGenFramebuffers, (GLsizei n, GLuint * framebuffers))                          \
     X(void, glDeleteFramebuffers, (GLsizei n, const GLuint* framebuffers))                  \

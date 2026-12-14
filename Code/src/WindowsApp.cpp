@@ -20,7 +20,6 @@
 namespace {
 const glm::vec3 kSunDir = glm::normalize(glm::vec3(0.5f, 0.8f, 0.4f));
 const glm::vec3 kWindDir = glm::normalize(glm::vec3(1.0f, 0.0f, 0.35f));   // 风方向（水平）
-constexpr float kFogDensity = 0.006f;
 constexpr float kShadowBias = 0.0035f;
 constexpr int   kPCFRadius  = 2;
 constexpr float kExposure   = 0.62f;   // 全场景统一曝光：色调映射前乘，避免各 pass 各写一份
@@ -106,6 +105,15 @@ bool WindowsApp::init(const char* title, int width, int height, bool visible) {
         if (!leafTex_[i].create2D(256, 256, proc::leaf(256, i), true, Texture::Wrap::ClampToEdge)) return false;
     }
 
+    constexpr int side = 128;
+    glGenTextures(1, &fogVolume_);
+    glBindTexture(GL_TEXTURE_3D, fogVolume_);
+    glTexImage3D(GL_TEXTURE_3D, 0, GL_R8, side, side, side, 0, GL_RED, GL_UNSIGNED_BYTE,
+                 proc::fogVolume(side).data());
+    glTexParameteri(GL_TEXTURE_3D, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
+    glTexParameteri(GL_TEXTURE_3D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
+    glBindTexture(GL_TEXTURE_3D, 0);
+
     if (!sky_.create(256, kSunDir))    return false;
     if (!ground_.create(180.0f, 4.0f)) return false;
     if (!shadow_.create(4096))         return false;
@@ -136,6 +144,7 @@ void WindowsApp::resetComparisonView() {
         camera_ = Camera{};
         camera_.target = tree_.center();
         camera_.distance = tree_.radius() * 2.45f;
+        presentation_.setHome(camera_);
         return;
     }
     // 包住所有阶段的骨架，切换版本时保持同一观察尺度。
@@ -154,6 +163,7 @@ void WindowsApp::resetComparisonView() {
     camera_ = Camera{};
     camera_.target = (lo + hi) * 0.5f;
     camera_.distance = glm::length(hi - lo) * 0.5f * 2.9f;
+    presentation_.setHome(camera_);
 }
 
 // ---------------------------------------------------------------------------
@@ -170,7 +180,7 @@ void WindowsApp::run() {
 
         ui_.beginFrame();
         bool resetView = false;
-        const bool dirty = ui_.draw(params_, season_, shadows_,
+        const bool dirty = presentation_.visible && ui_.draw(params_, season_, shadows_,
                                     showLeaves_, resetView, screenshot_,
                                     tree_.branchCount(), tree_.leafCount(), fps_,
                                     windSpeed_, params_.sakura ? sakura_.airborne() : falling_.count(),
@@ -187,7 +197,8 @@ void WindowsApp::run() {
         buildDecor();   // 点缀数量/半径/尺寸/种子变化时自动重撒
         if (resetView) resetComparisonView();
 
-        season_.update(dt);
+        if (presentation_.visible) presentation_.draw(camera_);
+        presentation_.update(dt, camera_, season_);
         handleInput(dt);
         if (params_.sakura) {
             const float phase = season_.phase();
@@ -441,6 +452,7 @@ bool WindowsApp::captureLighting(const std::string& directory) {
     shadows_ = true;
     season_.speed = 0.0f;
     windSpeed_ = 0.0f;          // 光照对比不能有风：叶片位置必须逐像素可复现
+    presentation_.fog.enabled = false;   // 光照验收必须与可选层解耦：关雾，只比光照本身
     windTime_ = 3.7f;
     fallSimTime_ = 3.7f;
     falling_.reset(params_.seed);
@@ -566,6 +578,31 @@ bool WindowsApp::captureLighting(const std::string& directory) {
     return true;
 }
 
+bool WindowsApp::captureDemo(const std::string& directory) {
+    namespace fs = std::filesystem;
+    const fs::path folder(directory);
+    if (fs::exists(folder) && !fs::is_empty(folder)) return false;
+    fs::create_directories(folder);
+    int w, h;
+    glfwGetFramebufferSize(window_, &w, &h);
+    presentation_.toggle();
+    float last = 0;
+    for (int t : {0, 6, 14, 23, 33, 40}) {
+        presentation_.update(t - last, camera_, season_);
+        last = windTime_ = float(t);
+        snowIntensity_ = winterWeight();
+        for (int i = 0; i < 80; ++i)
+            snow_.update(0.08f, snowIntensity_, windSpeed_, kWindDir, camera_.target);
+        for (bool fog : {false, true}) {
+            presentation_.fog.enabled = fog;
+            render();
+            const auto file = folder / (std::to_string(t) + (fog ? "-fog.png" : "-clear.png"));
+            if (!saveFramebufferPng(file.string(), w, h)) return false;
+        }
+    }
+    return true;
+}
+
 void WindowsApp::handleInput(float) {
     if (ui_.wantsMouse()) { dragging_ = false; return; }
 
@@ -573,6 +610,7 @@ void WindowsApp::handleInput(float) {
     glfwGetCursorPos(window_, &mx, &my);
     if (glfwGetMouseButton(window_, GLFW_MOUSE_BUTTON_LEFT) == GLFW_PRESS) {
         if (!dragging_) { dragging_ = true; lastX_ = mx; lastY_ = my; }
+        presentation_.cancel();
         camera_.orbit((float)(mx - lastX_), (float)(my - lastY_));
         lastX_ = mx; lastY_ = my;
     } else {
@@ -585,7 +623,6 @@ void WindowsApp::applyLighting(const Shader& sh, const SeasonLook& look, const g
     sh.set("uCameraPos", camera_.position());
     sh.set("uLightDir", kSunDir);
     sh.set("uLightColor", look.sunColor * look.sunIntensity);
-    sh.set("uAmbient", look.ambient);
     sh.set("uSkyAmbient", look.skyAmbient);
     sh.set("uGroundAmbient", look.groundAmbient);
     sh.set("uTransmissionColor", look.transmissionColor);
@@ -597,9 +634,24 @@ void WindowsApp::applyLighting(const Shader& sh, const SeasonLook& look, const g
     sh.set("uShadowTexel", 1.0f / (float)shadow_.size());
     sh.set("uPCFRadius", kPCFRadius);
 
+    // 主体曝光：色调映射前乘，全场景只由这里决定；天空另有 kSkyExposure。
+    sh.set("uExposure", kExposure);
+    applyFog(sh, look);   // 可选层（雾）只在这个函数里注入
+}
+
+// ---------------------------------------------------------------------------
+//  可选层：大气 / 体积雾
+//  雾与主体光照完全解耦——所有雾 uniform 只在这里下发，主体渲染不感知雾。
+//  关雾时 FogSettings::strength() 返回 0，fog.glsl 的 atmosphere() 立即退化为恒等。
+void WindowsApp::applyFog(const Shader& sh, const SeasonLook& look) const {
     sh.set("uFogColor", look.fogColor);
-    sh.set("uFogDensity", kFogDensity);
-    sh.set("uExposure", kExposure);  // 色调映射前的曝光，可整体提亮/压暗
+    const auto& fog = presentation_.fog;
+    sh.set("uFogDensity", fog.strength(season_, snowIntensity_, windTime_));
+    sh.set("uMistTime", fog.dynamic ? windTime_ * fog.speed : 0.f);
+    sh.set("uFogHeight", fog.height);
+    sh.set("uMistAmount", fog.low ? fog.volume : 0.f);
+    sh.set("uVolume", 5);
+    sh.set("uMistWind", kWindDir * (0.65f + 0.24f * windSpeed_));
 }
 
 void WindowsApp::shadowPass(const glm::mat4& lightMat, const SeasonLook& look, int indexA) {
@@ -625,7 +677,7 @@ void WindowsApp::shadowPass(const glm::mat4& lightMat, const SeasonLook& look, i
         crownR = std::max(crownR, glm::length(glm::vec2(s.position.x, s.position.z)));
     tree_.drawTrunk();
 
-    // 环境点缀：石头（封闭网格，前向剔除减少 peter-panning）/ 灌木（双面叶卡 + alpha 裁剪）
+    // 环境点缀：石头和灌木均用实际网格投影
     // 画进 shadow map 之后，石头和灌木才会在地面和彼此身上留下影子
     if (decorEnabled_ && !decor_.empty()) {
         depthDecorShader_.use();
@@ -640,9 +692,6 @@ void WindowsApp::shadowPass(const glm::mat4& lightMat, const SeasonLook& look, i
         decor_.drawRocks();
         glDisable(GL_CULL_FACE);
         depthDecorShader_.set("uKind", 1);
-        depthDecorShader_.set("uTex", 0);
-        depthDecorShader_.set("uAlphaCutoff", 0.45f);
-        leafTex_[indexA].bind(0);
         decor_.drawShrubs();
     }
 
@@ -733,7 +782,7 @@ void WindowsApp::drawDecor(const glm::mat4& vp, const glm::mat4& lightMat, const
     decorShader_.set("uSnowAmount", snowCover);
     decorShader_.set("uSnowColor", glm::vec3(0.88f, 0.92f, 0.98f));
 
-    // 灌木叶卡复用树冠叶片贴图（四季 A/B 交叉淡入），颜色与树冠严格同季
+    // 灌木采样树冠叶色（四季 A/B 交叉淡入），颜色与树冠严格同季
     leafTex_[indexA].bind(0);
     leafTex_[indexB].bind(1);
     decorShader_.set("uTexA", 0);
@@ -803,6 +852,10 @@ void WindowsApp::render() {
     glClearColor(look.fogColor.r, look.fogColor.g, look.fogColor.b, 1.0f);
     glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT);
 
+    glActiveTexture(GL_TEXTURE0 + 5);
+    glBindTexture(GL_TEXTURE_3D, fogVolume_);
+    shadow_.bindTexture(2);
+
     // 天空盒
     glDepthMask(GL_FALSE);
     glDepthFunc(GL_LEQUAL);
@@ -810,6 +863,7 @@ void WindowsApp::render() {
     skyShader_.use();
     skyShader_.set("uViewProj", proj * glm::mat4(glm::mat3(view)));
     skyShader_.set("uSky", 0);
+    applyLighting(skyShader_, look, lightMat);
     skyShader_.set("uTint", look.skyTint);
     skyShader_.set("uExposure", kSkyExposure);
     skyShader_.set("uSunDir", kSunDir);
@@ -821,8 +875,6 @@ void WindowsApp::render() {
     glDepthMask(GL_TRUE);
     glDepthFunc(GL_LESS);
     glEnable(GL_CULL_FACE);
-
-    shadow_.bindTexture(2);
 
     // 地面（单张草地贴图，A/B 指向同一张；不启用树皮法线贴图）
     meshShader_.use();
@@ -997,6 +1049,7 @@ void WindowsApp::drawSnow(const glm::mat4& viewProj, const glm::mat4& view) {
 // ---------------------------------------------------------------------------
 void WindowsApp::shutdown() {
     if (!initialized_) return;
+    if (fogVolume_) { glDeleteTextures(1, &fogVolume_); fogVolume_ = 0; }
     ui_.shutdown();
     if (window_) { glfwDestroyWindow(window_); window_ = nullptr; }
     glfwTerminate();
@@ -1016,6 +1069,10 @@ void WindowsApp::onKey(GLFWwindow* w, int key, int, int action, int) {
         glfwSetWindowShouldClose(w, GLFW_TRUE);
     auto* app = static_cast<WindowsApp*>(glfwGetWindowUserPointer(w));
     if (!app || ImGui::GetCurrentContext() == nullptr || ImGui::GetIO().WantCaptureKeyboard) return;
+    auto& demo = app->presentation_;
+    if (key == GLFW_KEY_SPACE) demo.toggle();
+    if (key == GLFW_KEY_F) demo.fog.enabled = !demo.fog.enabled;
+    if (key == GLFW_KEY_H) demo.visible = !demo.visible;
     if (key == GLFW_KEY_L) app->showLeaves_ = !app->showLeaves_;
     if (key == GLFW_KEY_P) app->screenshot_ = true;
     if (key == GLFW_KEY_R) app->resetComparisonView();
@@ -1023,5 +1080,8 @@ void WindowsApp::onKey(GLFWwindow* w, int key, int, int action, int) {
 
 void WindowsApp::onScroll(GLFWwindow* w, double, double dy) {
     auto* app = (WindowsApp*)glfwGetWindowUserPointer(w);
-    if (app) app->camera_.zoom((float)dy);
+    if (app && !app->ui_.wantsMouse()) {
+        app->presentation_.cancel();
+        app->camera_.zoom((float)dy);
+    }
 }

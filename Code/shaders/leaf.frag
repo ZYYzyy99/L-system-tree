@@ -68,6 +68,7 @@ float shadowFactor(vec3 N) {
     return sum / 16.0;
 }
 
+#include "fog.glsl"
 void main() {
     // 落叶：每片叶子有随机阈值，密度低于它就消失
     if (vThreshold > uLeafDensity) discard;
@@ -122,5 +123,5 @@ void main() {
     float luma = dot(color, vec3(0.2126f, 0.7152f, 0.0722f));
     color = mix(vec3(luma), color, 1.20f);
 
-    FragColor = vec4(color, 1.0);
+    FragColor = vec4(atmosphere(color, vWorldPos), 1.0);
 }

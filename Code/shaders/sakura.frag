@@ -9,6 +9,9 @@ in vec3 vNormal;
 flat in int vPart;
 uniform vec3 uLightDir;
 out vec4 FragColor;
+uniform vec3 uCameraPos;
+in vec3 vWorldPos;
+#include "fog.glsl"
 void main() {
     float t = vUV.y;
     vec3 color;
@@ -34,5 +37,5 @@ void main() {
             for (int j=-1; j<=1; ++j)
                 shade += step(texture(uShadowMap, q.xy + vec2(i,j)*uShadowTexel).r, q.z-0.0015)/9.0;
     }
-    FragColor = vec4(color*light*mix(vec3(1),vec3(0.78,0.67,0.81),shade),1.0);
+    FragColor = vec4(atmosphere(color*light*mix(vec3(1),vec3(0.78,0.67,0.81),shade),vWorldPos),1.0);
 }

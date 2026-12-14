@@ -1,4 +1,4 @@
-﻿#include "Shader.h"
+#include "Shader.h"
 #include <glm/gtc/type_ptr.hpp>
 #include <cstdio>
 #include <fstream>
@@ -45,7 +45,24 @@ void Shader::destroy() {
 
 bool Shader::loadFromFile(const std::string& vsPath, const std::string& fsPath, const std::string& name) {
     const std::string vs = readFile(vsPath);
-    const std::string fs = readFile(fsPath);
+    std::string fs = readFile(fsPath);
+    // GLSL 3.30 has no native include. Expand our shared atmosphere function.
+    // 只认行首的 #include（前导空白允许），避免注释里提到这个串时被误替换。
+    const std::string marker = "#include \"fog.glsl\"";
+    size_t pos = std::string::npos;
+    for (size_t lineStart = 0; lineStart < fs.size();) {
+        size_t lineEnd = fs.find('\n', lineStart);
+        if (lineEnd == std::string::npos) lineEnd = fs.size();
+        size_t at = lineStart;
+        while (at < lineEnd && (fs[at] == ' ' || fs[at] == '\t')) ++at;
+        if (fs.compare(at, marker.size(), marker) == 0) { pos = at; break; }
+        lineStart = lineEnd + 1;
+    }
+    if (pos != std::string::npos) {
+        auto fog = readFile(fsPath.substr(0, fsPath.find_last_of("/\\") + 1) + "fog.glsl");
+        if (fog.empty()) return false;
+        fs.replace(pos, marker.size(), fog);
+    }
     if (vs.empty() || fs.empty()) return false;
     return build(vs, fs, name);
 }

@@ -115,8 +115,8 @@ bool DebugUI::draw(LSystemParams& p, SeasonCycle& season, bool& shadows,
             showLeaves = true;
             resetView = true;
             windSpeed = 0.0f;   // Wind 滑块一并归零
-            soilRadius = 2.0f; soilFeather = 0.12f;
-            grassDensity = 40.0f; grassHeight = 0.45f;   // Ground 滑块
+            soilRadius = 0.0f; soilFeather = 0.12f;
+            grassDensity = 75.0f; grassHeight = 0.45f;   // Ground 滑块
             decor = DecorParams{};                       // Environment 面板
             decorEnabled = true;
             dirty = true;
@@ -137,13 +137,15 @@ bool DebugUI::draw(LSystemParams& p, SeasonCycle& season, bool& shadows,
     if (ImGui::CollapsingHeader("Ground")) {
         ImGui::PushItemWidth(180.0f);
         ImGui::SliderFloat("Soil radius", &soilRadius, 0.0f, 8.0f, "%.1f m");
-        ImGui::SetItemTooltip("Bare-soil circle around the tree base. 0 = off.");
+        ImGui::SetItemTooltip("Soil and grass patch around the roots. 0 = off.");
+        ImGui::BeginDisabled(soilRadius <= 0.0f);
         ImGui::SliderFloat("Soil feather", &soilFeather, 0.0f, 1.0f, "%.2f");
         ImGui::SetItemTooltip("Width of the soft transition at the soil edge (0.12 = crisp).");
         ImGui::SliderFloat("Grass density", &grassDensity, 0.0f, 120.0f, "%.0f /m²");
         ImGui::SetItemTooltip("Grass tufts on the soil disc. 0 = off.");
         ImGui::SliderFloat("Grass height", &grassHeight, 0.10f, 0.80f, "%.2f m");
         ImGui::SetItemTooltip("Max blade height; each blade is random between 0.20 m and this.");
+        ImGui::EndDisabled();
         ImGui::PopItemWidth();
     }
 
