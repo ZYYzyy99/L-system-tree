@@ -7,6 +7,7 @@
 #include <glm/gtc/matrix_transform.hpp>
 
 #include <algorithm>
+#include <cmath>
 #include <cstdio>
 #include <filesystem>
 #include <fstream>
@@ -22,6 +23,7 @@ const glm::vec3 kWindDir = glm::normalize(glm::vec3(1.0f, 0.0f, 0.35f));   // �
 constexpr float kFogDensity = 0.006f;
 constexpr float kShadowBias = 0.0035f;
 constexpr int   kPCFRadius  = 2;
+constexpr float kExposure   = 0.62f;   // 全场景统一曝光：色调映射前乘，避免各 pass 各写一份
 
 std::string assetPath(const std::string& rel) {
     wchar_t buf[MAX_PATH] = {};
@@ -421,6 +423,142 @@ bool WindowsApp::captureDecor(const std::string& directory) {
     return true;
 }
 
+// 光照验收：同种子/同风/同相机下跑四季，输出固定机位截图 + FPS。
+// 太阳方向固定，所以“太阳入画”机位从太阳方向反推相机位置，而不是靠手动猜角度。
+bool WindowsApp::captureLighting(const std::string& directory) {
+    namespace fs = std::filesystem;
+    const fs::path folder(directory);
+    if (fs::exists(folder) && !fs::is_empty(folder)) {
+        std::fprintf(stderr, "[Capture] choose an empty output directory\n");
+        return false;
+    }
+    fs::create_directories(folder);
+
+    params_ = LSystemParams{};
+    showLeaves_ = true;
+    decorEnabled_ = true;
+    shadows_ = true;
+    season_.speed = 0.0f;
+    windSpeed_ = 0.0f;          // 光照对比不能有风：叶片位置必须逐像素可复现
+    windTime_ = 3.7f;
+    fallSimTime_ = 3.7f;
+    falling_.reset(params_.seed);
+    tree_.rebuild(params_);
+    buildGrass();
+    buildDecor();
+
+    const glm::vec3 center = tree_.center();
+    const float height = tree_.height();
+    const float radius = tree_.radius();
+    const float sunAzimuth = std::atan2(kSunDir.x, kSunDir.z);
+
+    auto orbitEye = [](const glm::vec3& target, float yawDeg, float pitchDeg, float distance) {
+        const float yaw = glm::radians(yawDeg);
+        const float pitch = glm::radians(pitchDeg);
+        const glm::vec3 dir(std::cos(pitch) * std::sin(yaw), std::sin(pitch),
+                            std::cos(pitch) * std::cos(yaw));
+        return target + dir * distance;
+    };
+
+    // 太阳入画：相机抬到树冠以上朝太阳看。太阳仰角固定约 51°，
+    // 贴地仰拍时树冠会挡住日轮；这里用略高的机位，让树在画面下方、日轮在上方。
+    const float sunEyeY = std::max(2.8f, height * 0.55f);
+    const glm::vec3 sunTarget(0.0f, height * 1.55f, 0.0f);
+    const float sunWideDistance = (sunTarget.y - sunEyeY) / std::max(kSunDir.y, 0.2f);
+
+    // 逆光叶片：低机位仰看树冠，让阳光从叶背透过来；保持能看到天空缝隙的距离，
+    // 而不是把相机塞进树冠内部。
+    const glm::vec3 leafTarget(0.0f, height * 0.85f, 0.0f);
+    const float leafDistance = std::max(3.2f, radius * 2.0f);
+
+    struct Shot {
+        const char* name;
+        glm::vec3 target;
+        glm::vec3 eye;
+        float fov;
+    };
+    const Shot shots[] = {
+        {"sun-wide",     sunTarget, sunTarget - kSunDir * sunWideDistance, 45.0f},
+        {"shade-wide",   center,    orbitEye(center, glm::degrees(sunAzimuth), 12.0f, radius * 3.0f), 45.0f},
+        {"leaf-backlit", leafTarget, leafTarget - kSunDir * leafDistance, 50.0f},
+        {"ground",       glm::vec3(0.0f, 0.55f, 0.0f),
+                         orbitEye(glm::vec3(0.0f, 0.55f, 0.0f), 25.0f, 2.0f, std::max(3.0f, radius * 1.45f)), 45.0f},
+    };
+
+    auto setCamera = [&](const Shot& shot) {
+        camera_.target = shot.target;
+        camera_.fovDeg = shot.fov;
+        const glm::vec3 delta = shot.eye - shot.target;
+        camera_.distance = std::max(glm::length(delta), 0.1f);
+        camera_.yawDeg = glm::degrees(std::atan2(delta.x, delta.z));
+        camera_.pitchDeg = glm::degrees(std::asin(glm::clamp(delta.y / camera_.distance, -1.0f, 1.0f)));
+    };
+
+    std::ofstream record(folder / "capture.json");
+    record << "{\n  \"seed\": " << params_.seed
+           << ",\n  \"tree_height\": " << height
+           << ",\n  \"tree_radius\": " << radius
+           << ",\n  \"sun_dir\": [" << kSunDir.x << ", " << kSunDir.y << ", " << kSunDir.z << "]"
+           << ",\n  \"exposure\": " << kExposure
+           << ",\n  \"wind\": " << windSpeed_
+           << ",\n  \"season_speed\": " << season_.speed
+           << ",\n  \"images\": [\n";
+    bool first = true;
+
+    auto grab = [&](const std::string& name, int seasonIndex, const char* shotName, float& fpsOut) {
+        // 冬季先让雪花进入稳定状态；其他季节强度为 0，会自然清空。
+        snowIntensity_ = winterWeight();
+        for (int i = 0; i < 10; ++i)
+            snow_.update(0.08f, snowIntensity_, windSpeed_, kWindDir, camera_.target);
+
+        for (int i = 0; i < 4; ++i) {   // 预热：稳定 GPU 状态与粒子
+            glfwPollEvents();
+            render();
+        }
+
+        // capture 不 swap，测的是同一渲染路径的 CPU+GPU 帧时间
+        glFinish();
+        const double t0 = glfwGetTime();
+        constexpr int kFrames = 20;
+        for (int i = 0; i < kFrames; ++i) {
+            glfwPollEvents();
+            render();
+        }
+        glFinish();
+        fpsOut = (float)(kFrames / std::max(glfwGetTime() - t0, 1e-6));
+
+        int w = 0, h = 0;
+        glfwGetFramebufferSize(window_, &w, &h);
+        if (!saveFramebufferPng((folder / name).string(), w, h)) return false;
+
+        if (!first) record << ",\n";
+        first = false;
+        record << "    {\"file\": \"" << name << "\", \"season\": " << seasonIndex
+               << ", \"shot\": \"" << shotName << "\", \"fps\": " << fpsOut
+               << ", \"camera_target\": [" << camera_.target.x << ',' << camera_.target.y << ',' << camera_.target.z
+               << "], \"camera_distance\": " << camera_.distance
+               << ", \"camera_yaw\": " << camera_.yawDeg << ", \"camera_pitch\": " << camera_.pitchDeg << '}';
+        glfwSwapBuffers(window_);
+        return true;
+    };
+
+    const char* seasons[] = {"spring", "summer", "autumn", "winter"};
+    for (int si = 0; si < 4; ++si) {
+        season_.setPhase((float)si);
+        for (const Shot& shot : shots) {
+            setCamera(shot);
+            const std::string name = std::string(shot.name) + "-" + seasons[si] + ".png";
+            float fps = 0.0f;
+            if (!grab(name, si, shot.name, fps)) return false;
+        }
+    }
+    record << "\n  ]\n}\n";
+
+    season_.setPhase(1.0f);
+    camera_.fovDeg = 45.0f;
+    return true;
+}
+
 void WindowsApp::handleInput(float) {
     if (ui_.wantsMouse()) { dragging_ = false; return; }
 
@@ -451,7 +589,7 @@ void WindowsApp::applyLighting(const Shader& sh, const SeasonLook& look, const g
 
     sh.set("uFogColor", look.fogColor);
     sh.set("uFogDensity", kFogDensity);
-    sh.set("uExposure", 0.62f);  // 色调映射前的曝光，可整体提亮/压暗
+    sh.set("uExposure", kExposure);  // 色调映射前的曝光，可整体提亮/压暗
 }
 
 void WindowsApp::shadowPass(const glm::mat4& lightMat, const SeasonLook& look, int indexA) {

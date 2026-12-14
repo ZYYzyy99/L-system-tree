@@ -31,6 +31,7 @@ public:
     bool captureSakura(const std::string& directory);
     bool captureReview(const std::string& directory);
     bool captureDecor(const std::string& directory);   // 点缀 before/after + 四季截图
+    bool captureLighting(const std::string& directory); // 光照验收：四季 × 固定机位，含 FPS
     void run();
     void setWindSpeed(float speed) { windSpeed_ = speed; }   // --wind 命令行（capture 模式）用
     void setDecorEnabled(bool on) { decorEnabled_ = on; }    // --no-decor：A/B 对比用
