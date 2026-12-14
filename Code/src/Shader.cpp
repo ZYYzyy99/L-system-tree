@@ -45,7 +45,15 @@ void Shader::destroy() {
 
 bool Shader::loadFromFile(const std::string& vsPath, const std::string& fsPath, const std::string& name) {
     const std::string vs = readFile(vsPath);
-    const std::string fs = readFile(fsPath);
+    std::string fs = readFile(fsPath);
+    // GLSL 3.30 has no native include. Expand our shared atmosphere function.
+    const std::string marker = "#include \"fog.glsl\"";
+    const auto pos = fs.find(marker);
+    if (pos != std::string::npos) {
+        auto fog = readFile(fsPath.substr(0, fsPath.find_last_of("/\\") + 1) + "fog.glsl");
+        if (fog.empty()) return false;
+        fs.replace(pos, marker.size(), fog);
+    }
     if (vs.empty() || fs.empty()) return false;
     return build(vs, fs, name);
 }

@@ -4,6 +4,11 @@ out vec4 FragColor;
 
 uniform samplerCube uSky;
 uniform vec3 uTint;
+uniform vec3 uCameraPos;
+uniform vec3 uLightDir;
+uniform sampler2D uShadowMap;
+uniform int uShadowEnabled;
+#include "fog.glsl"
 uniform float uExposure;
 
 // ---- ACES 电影级色调映射 ----
@@ -18,5 +23,7 @@ void main() {
     // 末尾轻微抬蓝，让蓝天更通透
     color = pow(clamp(color * 0.85f, 0.0, 1.0), vec3(1.0 / 2.2));
     color = clamp(color * vec3(1.0, 1.0, 1.06), 0.0, 1.0);
+    vec3 ray = normalize(vDir);
+    color = atmosphere(color, uCameraPos + ray * 180.0);
     FragColor = vec4(color, 1.0);
 }

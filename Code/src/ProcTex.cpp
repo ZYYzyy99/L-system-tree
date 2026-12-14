@@ -54,6 +54,33 @@ float barkHeight(float u, float v, int seed) {
 } // namespace
 
 // ---------------------------------------------------------------------------
+// Interpolate adjacent periodic XY slices along Z. Baking the octaves once
+// keeps every volume sample down to a single trilinear texture lookup.
+std::vector<unsigned char> fogVolume(int size) {
+    std::vector<unsigned char> field(size_t(size) * size * size);
+    for (int z = 0; z < size; ++z) {
+        for (int y = 0; y < size; ++y) {
+            for (int x = 0; x < size; ++x) {
+                float sum = 0, norm = 0, amplitude = 1;
+                for (int cells = 8; cells <= 64; cells *= 2) {
+                    const float scale = float(cells) / size;
+                    const float slice = z * scale;
+                    const int lo = int(slice), hi = (lo + 1) % cells;
+                    const float f = smoothStep(slice - lo);
+                    const int seed = 157 * cells;
+                    const float a = periodicNoise(x*scale, y*scale, cells, seed + lo);
+                    const float b = periodicNoise(x*scale, y*scale, cells, seed + hi);
+                    sum += (a + (b - a)*f) * amplitude;
+                    norm += amplitude;
+                    amplitude *= 0.55f;
+                }
+                field[(z*size + y)*size + x] = static_cast<unsigned char>(255 * sum / norm);
+            }
+        }
+    }
+    return field;
+}
+
 std::vector<unsigned char> bark(int size, int variant) {
     std::vector<unsigned char> tex((size_t)size * size * 3);
     const int vi = ((variant % 4) + 4) % 4;

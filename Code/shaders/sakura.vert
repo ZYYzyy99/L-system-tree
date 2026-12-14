@@ -26,6 +26,7 @@ vec3 windDisplacement(vec3 pos) {
 }
 
 
+out vec3 vWorldPos;
 void main() {
     float yaw = params.y, tilt = params.z;
     vec3 n = vec3(sin(tilt)*cos(yaw), cos(tilt), sin(tilt)*sin(yaw));
@@ -76,6 +77,7 @@ void main() {
         if (uFlower == 0) p.y -= 0.45;
     }
     vec3 world = center + scale*(basis*p);
+    vWorldPos = world;
     vNormal = normalize(basis*normal);
     vShadow = uLightSpace * vec4(world,1.0);
     gl_Position = uViewProj * vec4(world,1.0);

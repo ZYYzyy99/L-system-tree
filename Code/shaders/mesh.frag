@@ -23,8 +23,6 @@ uniform float uShadowBias;
 uniform float uShadowTexel;
 uniform int   uPCFRadius;
 
-uniform vec3  uFogColor;
-uniform float uFogDensity;
 
 uniform float uSnowAmount;     // 地面积雪覆盖度 0~1（树干绘制时置 0）
 uniform vec3  uSnowColor;      // 积雪颜色
@@ -133,6 +131,7 @@ vec3 appliedNormal(vec3 N) {
     return dot(n, N) < 0.0 ? N : n;   // 防翻转保护
 }
 
+#include "fog.glsl"
 void main() {
     // 世界坐标噪声斑块（树根土壤圈与季节覆盖共用）
     vec2 wp = vWorldPos.xz;
@@ -235,10 +234,6 @@ void main() {
 
     vec3 color = ambient + diffuse + uLightColor * spec;
 
-    // 雾：远处的枝条沉入大气
-    float dist = length(uCameraPos - vWorldPos);
-    float fog  = 1.0 - exp(-uFogDensity * dist);
-    color = mix(color, uFogColor, clamp(fog, 0.0, 0.85));
 
     // 色彩分级：曝光 -> ACES -> gamma -> 饱和度恢复，让直出颜色接近照片
     // 曝光：由 WindowsApp::applyLighting 通过 uExposure 提供（当前 0.62）
@@ -249,5 +244,5 @@ void main() {
     float luma = dot(color, vec3(0.2126f, 0.7152f, 0.0722f));
     color = mix(vec3(luma), color, 1.20f);
 
-    FragColor = vec4(color, 1.0);
+    FragColor = vec4(atmosphere(color, vWorldPos), 1.0);
 }
