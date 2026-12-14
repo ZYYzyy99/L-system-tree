@@ -139,7 +139,7 @@ cmake --build build/vs2019-x64 --config Debug --target TreeGeometryChecks --para
 ctest --test-dir build/vs2019-x64 -C Debug --output-on-failure
 ```
 
-VS2022 用户替换预设名和构建目录。测试不创建图形窗口，检查骨架/叶片不变性、父子连接、可重复生成、网格索引和法线、三角形朝向等。
+VS2022 用户替换预设名和构建目录；VS2026 用户使用 `build/vs2026-x64`（共享预设里没有 VS2026）。测试不创建图形窗口，检查骨架/叶片不变性、父子连接、可重复生成、网格索引和法线、三角形朝向等。
 
 编译会自动将 `Code/shaders` 复制到 `Release/shaders`。运行时必须保留以下结构：
 

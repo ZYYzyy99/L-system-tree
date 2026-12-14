@@ -336,7 +336,7 @@ python tools\lighting_compare.py Demo\lighting\before Demo\lighting\after Demo\l
 - [树根地面 before/after](Demo/lighting/compare/compare-ground.png)：树干底部、草根和土壤圈不再死黑，秋季裸土与冬季雪影层次更清楚。
 - 完整数值见 [lighting_summary.md](Demo/lighting/compare/lighting_summary.md)：高光 clip 比例、暗部比例、R-B 色温代理、逐图差异与 FPS。
 
-> 说明：`--capture-lighting` 为光照对比关闭了飘雪粒子（地面积雪仍正常渲染），并固定 seed、风相位与相机，保证逐像素可复现；交互运行时飘雪不受影响。本机 capture 的中位帧率在 1600×900 下多数机位 110–290 FPS，最低约 83 FPS；GPU 时钟/后台负载会让单次 FPS 有波动，最终以交互运行 UI 读数为准。PCF tap 数从 25 降到 16，阴影 pass 本身是减负的。
+> 说明：`--capture-lighting` 为光照对比关闭了飘雪粒子（地面积雪仍正常渲染），并固定 seed、风相位与相机，保证逐像素可复现；交互运行时飘雪不受影响。本机 capture 的中位帧率在 1600×900 下多数机位 117–288 FPS；GPU 时钟/后台负载会让单次 FPS 有波动，最终以交互运行 UI 读数为准。PCF tap 数从 25 降到 16，阴影 pass 本身是减负的。
 
 ## 4. 构建与运行
 

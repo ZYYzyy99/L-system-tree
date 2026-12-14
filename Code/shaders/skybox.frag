@@ -20,7 +20,7 @@ void main() {
     cloud = smoothstep(0.06, 0.55, cloud);
 
     // 日轮相关计算只在太阳附近做：背对太阳的视角（如 shade-wide）整屏跳过，
-    // 避免每像素两次 pow 拖慢天空 pass。
+    // 避免每个像素都做日轮/光晕的幂运算。
     float ca = clamp(dot(dir, uSunDir), 0.0, 1.0);
     float core = 0.0;
     if (ca > 0.80) {
