@@ -33,6 +33,9 @@ bool Grass::build(float soilRadius, float maxHeight, int density, unsigned seed)
     std::vector<float> inst;
     inst.reserve((size_t)nTufts * 8 * 7);
 
+    std::vector<glm::vec3> tufts;   // x,z = 丛心；y = 丛高（用于草影斑大小）
+    tufts.reserve((size_t)nTufts);
+
     int total = 0;
     for (int i = 0; i < nTufts && total < kMaxBlades; ++i) {
         // 草丛位置：圆环内面积加权均匀分布
@@ -43,6 +46,7 @@ bool Grass::build(float soilRadius, float maxHeight, int density, unsigned seed)
         const float pz  = std::sin(ang) * rr;
         // 每丛基准高度随机：[0.20, maxHeight]（默认上限 0.45）
         const float tuftH   = 0.20f + (maxHeight - 0.20f) * u01(rng);
+        tufts.emplace_back(px, tuftH, pz);
         // 每丛 5~8 片叶：围绕丛心扇形散开、朝向各异（从任何角度看都有体量感）
         const int   blades  = 5 + (int)(u01(rng) * 4.0f);
         const float centerA = u01(rng) * 2.0f * kPi;         // 扇形的中轴方向
@@ -69,6 +73,38 @@ bool Grass::build(float soilRadius, float maxHeight, int density, unsigned seed)
     const int n = (int)(inst.size() / 7u);
     mesh_.upload(verts, idx);
     mesh_.uploadInstances(inst, {{3, 3}, {4, 4}}, n);
+
+    // 轻量接触阴影：把每丛草烘成一个软斑到 256² 贴图（R 通道），
+    // 地面 pass 采样后只压暗草根附近，不额外绘制 4K shadow map。
+    constexpr int kShadowSize = 256;
+    std::vector<unsigned char> shadow((size_t)kShadowSize * kShadowSize * 4, 0);
+    for (const glm::vec3& t : tufts) {
+        const float u = t.x / (2.0f * soilRadius) + 0.5f;
+        const float v = t.z / (2.0f * soilRadius) + 0.5f;
+        const int cx = (int)std::lround(u * kShadowSize);
+        const int cy = (int)std::lround(v * kShadowSize);
+        const float rWorld = 0.070f + 0.045f * std::clamp(t.y / 0.45f, 0.0f, 1.0f);
+        const int rPx = std::max(2, (int)std::lround(rWorld / (2.0f * soilRadius) * kShadowSize));
+        for (int dy = -rPx; dy <= rPx; ++dy) {
+            for (int dx = -rPx; dx <= rPx; ++dx) {
+                const int x = cx + dx, y = cy + dy;
+                if (x < 0 || x >= kShadowSize || y < 0 || y >= kShadowSize) continue;
+                const float d = std::sqrt((float)(dx * dx + dy * dy)) / (float)rPx;
+                if (d >= 1.0f) continue;
+                const float falloff = (1.0f - d) * (1.0f - d);
+                const unsigned char val = (unsigned char)(std::clamp(falloff * 0.85f, 0.0f, 1.0f) * 255.0f);
+                const size_t base = ((size_t)y * kShadowSize + x) * 4;
+                if (val > shadow[base]) {
+                    shadow[base + 0] = val;
+                    shadow[base + 1] = val;
+                    shadow[base + 2] = val;
+                    shadow[base + 3] = 255;
+                }
+            }
+        }
+    }
+    contactShadow_.create2D(kShadowSize, kShadowSize, shadow, true, Texture::Wrap::ClampToEdge);
+
     count_ = n;
     return true;
 }
