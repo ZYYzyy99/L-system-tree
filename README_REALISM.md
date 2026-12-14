@@ -308,7 +308,6 @@ albedo *= mix(vec3(1.0), jitterTint, uColorJitter);
 | 软阴影 | `kPCFRadius` / `kShadowBias`；shader 内 16 tap 旋转 Poisson | 半径 2 × 3.0 = 6 texel；bias `0.0035`；shadow map 4096 |
 | 叶片透射 | `leaf.frag` + `WindowsApp.cpp` | 强度 `0.45`、上限 `0.75`；季节色 `SeasonLook::transmissionColor` |
 | 叶片蜡质高光 | `leaf.frag` | 指数 64、强度 0.045，受 shadow 抑制 |
-| 草地接触阴影 | `Grass.cpp` + `mesh.frag` / `grass.frag` | 256² R 贴图，每丛一个软斑；地面强度 0.50、草叶根部 0.35 |
 | 日轮/光晕 | `Code/shaders/skybox.frag` + `WindowsApp.cpp` | 角半径 `0.65°`；核心白、外围太阳色柔光；固定 `kSunDir` |
 | 云层 | `ProcTex.cpp` → `proc::sky()` + `skybox.frag` | cubemap 改 RGBA8，A 存云量；云受光暖边、背光冷灰 |
 
@@ -318,7 +317,6 @@ albedo *= mix(vec3(1.0), jitterTint, uColorJitter);
 - **L4 半球环境光**：`ambient = mix(groundAmbient, skyAmbient, N.y*0.5+0.5)`，覆盖地面/树干、叶片、草、石头/灌木/野花；叶片保留原先 `×1.7` 的亮度补偿。`uAmbient` 仍保留给樱花等着色器。
 - **L5 软阴影**：`mesh/leaf/grass/decor` 的 5×5 方阵 PCF 统一改为 16 tap 旋转 Poisson disk；逐像素 hash 旋转，半径 6 texel，保持 bias 按 `N·L` 缩放。
 - **L7–L9 叶片**：透射增加 `throughView = dot(V,-L)` 视角因子（逆光明显、侧看/顺光减弱），透射色为 `albedo × transmissionColor`，并有上限；新增低强度、受阴影抑制的蜡质高光。
-- **草地接触阴影（2026-12-14 补充）**：草叶原先只接收 shadow map，自己不写深度，所以稀疏树状态下草地只有树影、没有草的接地暗部。这里没有把 5800+ 片草再画进 4096 shadow map（实测会掉约 30% FPS），而是在 `Grass::build()` 里按每丛位置烘一张 256² 的 R 通道软斑图：地面在 `mesh.frag` 按土壤圈 UV 采样压暗，草叶在 `grass.frag` 按根/尖权重采样（根重尖轻），两次 texture 采样、零额外 draw。强度分别 0.50 / 0.35，只压草根附近，不会把整片土地压成黑影。
 - **L11–L13 天空**：从 `proc::sky()` 移除烘焙日轮，避免双太阳；cubemap 改为 RGBA8，A 存云量；`skybox.frag` 用固定 `kSunDir` 实时计算日轮核心 + 柔光，云在受光侧带暖边。太阳附近会“烧穿”云层，防止白盘落在白云上不可见。
 - **樱花隔离**：`sakura.frag` / `Sakura` 不参与本轮光照改动；`applyLighting` 仍设置 `uAmbient`，不给樱花传新 uniform。
 
@@ -336,10 +334,9 @@ python tools\lighting_compare.py Demo\lighting\before Demo\lighting\after Demo\l
 - [树冠逆光 before/after](Demo/lighting/compare/compare-leaf-backlit.png)：叶片透射只在逆光视角明显，春季/夏季叶色更饱和，冬季裸枝可看到日轮从枝间透出。
 - [阴影面 before/after](Demo/lighting/compare/compare-shade-wide.png)：暖阳光 + 冷天空补光，树影边缘更软。
 - [树根地面 before/after](Demo/lighting/compare/compare-ground.png)：树干底部、草根和土壤圈不再死黑，秋季裸土与冬季雪影层次更清楚。
-- [草地接触阴影特写](Demo/lighting/compare/grass-contact-closeup.png)：右图草根/土壤有柔和的接地暗部，左图只有树影；强度刻意压低，不抢树影。
 - 完整数值见 [lighting_summary.md](Demo/lighting/compare/lighting_summary.md)：高光 clip 比例、暗部比例、R-B 色温代理、逐图差异与 FPS。
 
-> 说明：`--capture-lighting` 为光照对比关闭了飘雪粒子（地面积雪仍正常渲染），并固定 seed、风相位与相机，保证逐像素可复现；交互运行时飘雪不受影响。本机 capture 的中位帧率在 1600×900 下多数机位约 100–270 FPS；GPU 时钟/后台负载会让单次 FPS 有波动，最终以交互运行 UI 读数为准。PCF tap 数从 25 降到 16，阴影 pass 本身是减负的；草地接触阴影只增加两次 texture 采样，不增加 draw call。
+> 说明：`--capture-lighting` 为光照对比关闭了飘雪粒子（地面积雪仍正常渲染），并固定 seed、风相位与相机，保证逐像素可复现；交互运行时飘雪不受影响。本机 capture 的中位帧率在 1600×900 下多数机位 117–288 FPS；GPU 时钟/后台负载会让单次 FPS 有波动，最终以交互运行 UI 读数为准。PCF tap 数从 25 降到 16，阴影 pass 本身是减负的。
 
 ## 4. 构建与运行
 

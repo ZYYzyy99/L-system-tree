@@ -44,9 +44,6 @@ uniform float uSoilFeather;    // 土壤圈边缘过渡宽度（0~1，越大过�
 uniform float uGrassFadeStart; // 远处草地开始变纯绿的距离（米）
 uniform float uGrassFadeEnd;   // 远处草地完全纯绿的距离（米）
 
-uniform sampler2D uGrassShadowMap;   // 草的接触阴影（R 通道，按土壤圈 UV 采样）
-uniform float uGrassShadowStrength;  // 0 = 关闭；建议 0.35~0.55，不要压成黑块
-
 // ---- 地表斑块噪声：让裸土/积雪成片覆盖，而不是整体调色 ----
 float hash21(vec2 p) {
     p = fract(p * vec2(123.34, 456.21));
@@ -250,16 +247,6 @@ void main() {
     spec *= (1.0 - soilMask);          // 土壤不反光：圈内去掉高光，避免土面出现浅灰亮斑
 
     vec3 color = ambient + diffuse + uLightColor * spec;
-
-    // 草的接触阴影：只在草地（非树干）上，按土壤圈局部 UV 采样烘焙软斑。
-    // 这是“接地感”而不是方向性投影：成本只有一次 texture 采样，不额外画 shadow pass。
-    if (uUseNormalMap == 0 && uGrassShadowStrength > 0.001) {
-        vec2 guv = (vWorldPos.xz - uTreePos.xz) / (2.0 * max(uSoilRadius, 0.001)) + 0.5;
-        if (guv.x >= 0.0 && guv.x <= 1.0 && guv.y >= 0.0 && guv.y <= 1.0) {
-            float grassShadow = texture(uGrassShadowMap, guv).r;
-            color *= 1.0 - uGrassShadowStrength * grassShadow;
-        }
-    }
 
     // 雾：远处的枝条沉入大气
     float dist = length(uCameraPos - vWorldPos);

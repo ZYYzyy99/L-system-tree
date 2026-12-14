@@ -38,7 +38,7 @@
 | --- | --- | --- | --- | --- |
 | T01 | 分形树优化：调整骨架与枝条层次，改善叶片分布和网格，整合调参与版本对比，默认展示带叶片的最终效果 | 郑源羽 | 已交付，待小组验收 | 编译、几何检查和渲染验证通过，见交付提交 7231a7f |
 | T02 | 樱花树与落樱效果，包含独立树形、立体花朵、春季开花和花瓣随风飘落堆积 | 郑源羽 | 已交付，待小组验收 | [花朵近景](Demo/sakura/detail.png) · [落樱全景](Demo/sakura/petals.png) |
-| T03 | 光照升级：四季暖阳光、半球环境光、旋转 Poisson 软阴影、叶片逆光透射/透射色/蜡质高光、天空日轮与云层 Alpha；草地烘焙接触阴影；新增光照验收截图与对比工具 | 郑源羽（feature/Lovena-BetterLight） | 已交付，待二次验收 | [光照 before/after 总览](README_REALISM.md#310-光照升级新增2026-12) · [四季阴影面对比](Demo/lighting/compare/compare-shade-wide.png) · [日轮入画对比](Demo/lighting/compare/compare-sun-wide.png) |
+| T03 | 光照升级：四季暖阳光、半球环境光、旋转 Poisson 软阴影、叶片逆光透射/透射色/蜡质高光、天空日轮与云层 Alpha；新增光照验收截图与对比工具 | 郑源羽（feature/Lovena-BetterLight） | 已交付，待二次验收 | [光照 before/after 总览](README_REALISM.md#310-光照升级新增2026-12) · [四季阴影面对比](Demo/lighting/compare/compare-shade-wide.png) · [日轮入画对比](Demo/lighting/compare/compare-sun-wide.png) |
 
 ## 贡献登记明细
 
@@ -47,6 +47,7 @@
 | 2026-12-07（登记日期） | 石翔宇 | 登记当前全部效果与功能的实现归属；实际开发日期待补充 | 已完成 | 郑源羽确认；当前功能基线 |
 | 2026-12-07（登记日期） | 郑源羽 | 登记仓库维护、项目部署与任务部署工作；建立贡献与分工文档 | 已完成 | 已上传仓库及配置/运行文档 |
 | 2026-12-07 | 郑源羽 | 建立并维护迭代进度文档，整理统一条件截图、逐步代码补丁与截图元数据 | 已完成 | 本地保存的进度记录、截图与代码补丁 |
+| 2026-12-14 | 郑源羽 | 完成光照升级（L1–L5、L7–L9、L11–L13、L16–L17）：暖色太阳、半球环境光、软阴影、叶片透射、天空日轮/云层；新增 `--capture-lighting` 与 `tools/lighting_compare.py`，生成 before/after 留档 | 已交付，待二次验收 | 构建 EXITCODE=0；`Demo/lighting/before`、`Demo/lighting/after`、`Demo/lighting/compare`；`README_REALISM.md` 3.10 |
 
 ## 维护方式
 

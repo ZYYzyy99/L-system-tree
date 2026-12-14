@@ -12,11 +12,6 @@ uniform vec3  uGroundAmbient;
 uniform vec3  uGrassColor;
 uniform float uExposure;
 
-uniform sampler2D uGrassShadowMap;   // 草的接触阴影（与地面共用一张 256² 烘焙图）
-uniform float uGrassShadowStrength;
-uniform vec3  uTreePos;
-uniform float uSoilRadius;
-
 uniform sampler2D uShadowMap;
 uniform int   uShadowEnabled;
 uniform float uShadowBias;
@@ -82,17 +77,6 @@ void main() {
     vec3 color = mix(uGroundAmbient, uSkyAmbient, N.y * 0.5 + 0.5) * albedo
                + albedo * uLightColor * (0.35 + 0.75 * ndl) * shadow;
     color *= 0.88; // 整体调深（避免 ACES 压缩抵消基色降深）
-
-    // 草的接触阴影：同一张 256² 软斑图也压暗草叶根部，
-    // 让草墩有“扎在地上”的暗部；叶尖保留亮色，不把整片草压黑。
-    if (uGrassShadowStrength > 0.001) {
-        vec2 guv = (vWorld.xz - uTreePos.xz) / (2.0 * max(uSoilRadius, 0.001)) + 0.5;
-        if (guv.x >= 0.0 && guv.x <= 1.0 && guv.y >= 0.0 && guv.y <= 1.0) {
-            float gs = texture(uGrassShadowMap, guv).r;
-            float rootWeight = 1.0 - 0.55 * vUV.y;
-            color *= 1.0 - uGrassShadowStrength * gs * rootWeight;
-        }
-    }
 
     // 色彩分级：曝光 -> ACES -> gamma -> 饱和度恢复（与 leaf.frag 相同）
     color *= uExposure;

@@ -5,7 +5,6 @@
 - **樱花**：保持独立，本轮未改 `sakura.frag` / `Sakura`。
 - **验收入口**：`.\Release\LSystemTree.exe --capture-lighting Demo\lighting\after`；对比 `python tools\lighting_compare.py Demo\lighting\before Demo\lighting\after Demo\lighting\compare`。完整说明见 [README_REALISM.md 3.10 节](README_REALISM.md#310-光照升级新增2026-12)。
 - **实际落地**：太阳色/强度沿用下表；`kExposure=0.62`、`kSkyExposure=0.85`；PCF 16 tap、约 6 texel；叶片透射 0.45/上限 0.75；日轮角半径 0.65°；云层由 `ProcTex` 写入 Alpha、`skybox.frag` 合成受光/背光色。
-- **2026-12-14 补充**：草地改为“烘焙接触阴影”方案（`Grass.cpp` 256² 每丛软斑 + `mesh.frag`/`grass.frag` 两次采样），避免把 5800+ 片草重绘进 4096 shadow map；地面强度 0.50、草叶根部 0.35，解决稀疏树状态下草没有接地暗部的问题。
 
 ---
 

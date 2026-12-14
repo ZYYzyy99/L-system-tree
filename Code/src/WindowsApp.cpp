@@ -853,17 +853,9 @@ void WindowsApp::render() {
     meshShader_.set("uSoilFeather", soilFeather_);
     meshShader_.set("uGrassFadeStart", 16.0f);   // 远处草地纯绿：16m 开始过渡
     meshShader_.set("uGrassFadeEnd", 48.0f);   // 48m 完全纯绿（消除远景摩尔纹/重复）
-    meshShader_.set("uGrassShadowMap", 5);
-    if (winter < 0.55f && !grass_.empty()) {
-        grass_.bindContactShadow(5);
-        meshShader_.set("uGrassShadowStrength", 0.50f);   // 轻压暗草根，不抢树影
-    } else {
-        meshShader_.set("uGrassShadowStrength", 0.0f);    // 冬季雪盖/无草时关闭
-    }
     ground_.bindTexture(0);
     ground_.bindTexture(1);
     ground_.draw();
-    meshShader_.set("uGrassShadowStrength", 0.0f);        // 树干 pass 不采样草影
     meshShader_.set("uSnowAmount", 0.0f);                      // 树干/树枝不积雪
     meshShader_.set("uDirtAmount", 0.0f);
 
@@ -886,11 +878,6 @@ void WindowsApp::render() {
     grassShader_.set("uGrassColor",
                      glm::mix(grassGreen, grassDry, dirtCover) * look.groundTint *
                      glm::mix(glm::vec3(1.0f), grassSummerBoost, summer));
-        grassShader_.set("uGrassShadowMap", 5);
-        grassShader_.set("uGrassShadowStrength", 0.35f);
-        grassShader_.set("uTreePos", glm::vec3(0.0f));
-        grassShader_.set("uSoilRadius", soilRadius_);
-        grass_.bindContactShadow(5);
         glDisable(GL_CULL_FACE);      // 薄草片双面渲染（背面不剔除）
         grass_.drawInstanced();
         glEnable(GL_CULL_FACE);
