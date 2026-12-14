@@ -45,7 +45,7 @@ uniform float uGrassFadeStart; // 远处草地开始变纯绿的距离（米）
 uniform float uGrassFadeEnd;   // 远处草地完全纯绿的距离（米）
 
 uniform sampler2D uGrassShadowMap;   // 草的接触阴影（R 通道，按土壤圈 UV 采样）
-uniform float uGrassShadowStrength;  // 0 = 关闭；建议 0.25~0.40，不要压成黑块
+uniform float uGrassShadowStrength;  // 0 = 关闭；建议 0.35~0.55，不要压成黑块
 
 // ---- 地表斑块噪声：让裸土/积雪成片覆盖，而不是整体调色 ----
 float hash21(vec2 p) {
