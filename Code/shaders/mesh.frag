@@ -181,7 +181,7 @@ void main() {
     // ② 地表季节覆盖：让裸土/积雪一片片长出来，交界处自然交错
 
     // ①b 根际泥土/树荫/贴近地面深色树皮（樱花树分支合入）
-// 根际的泥土、树荫和贴近地面的深色树皮，随主干粗细缩放。
+    // 根际的泥土、树荫和贴近地面的深色树皮，随主干粗细缩放。
     if (uRootRadius > 0.0) {
         float r = length(vWorldPos.xz) / uRootRadius;
         if (uUseNormalMap == 0 && r < 8.0) {

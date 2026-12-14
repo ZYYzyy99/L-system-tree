@@ -105,12 +105,12 @@ void main() {
         // ---------------- 石头：层理 + 颗粒 + 成片苔藓 ----------------
         float strata = vnoise(vec2(wp.y * 2.6, (wp.x + wp.z) * 0.9));
         float grain  = fbm2(wp.xz * 4.5 + wp.y * 1.7);
-        float patch  = fbm2(wp.xz * 1.3 + 21.7);
+        float stonePatch = fbm2(wp.xz * 1.3 + 21.7);   // patch 是 GLSL 保留字，不能作变量名
         float speck  = vnoise(wp.xz * 30.0 + wp.y * 12.0);          // 细石粒
 
         vec3 base = mix(vec3(0.16, 0.155, 0.145), vec3(0.42, 0.40, 0.36), grain);
         base *= 0.58 + 0.62 * strata;                                // 层理沟槽
-        base *= 0.78 + 0.34 * patch;                                 // 大块深浅
+        base *= 0.78 + 0.34 * stonePatch;                            // 大块深浅
         base *= 0.88 + 0.22 * speck;
         base *= 0.85 + 0.30 * fract(vLook.z * 3.71);                 // 每颗石头底色略不同
 
