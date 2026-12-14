@@ -1,0 +1,550 @@
+{
+  "images": [
+    {
+      "file": "ground-autumn.png",
+      "before": {
+        "mean": [
+          167.4,
+          153.7,
+          132.2
+        ],
+        "clip_pct": 0.0,
+        "dark_pct": 0.0,
+        "warm_rb": 35.2,
+        "sat_pct": 37.3
+      },
+      "after": {
+        "mean": [
+          167.3,
+          154.4,
+          134.2
+        ],
+        "clip_pct": 0.0,
+        "dark_pct": 0.0,
+        "warm_rb": 33.1,
+        "sat_pct": 35.7
+      },
+      "diff_mean": 7.45,
+      "changed_pct": 3.69
+    },
+    {
+      "file": "ground-spring.png",
+      "before": {
+        "mean": [
+          157.8,
+          183.7,
+          149.1
+        ],
+        "clip_pct": 0.0,
+        "dark_pct": 0.0,
+        "warm_rb": 8.8,
+        "sat_pct": 33.7
+      },
+      "after": {
+        "mean": [
+          158.5,
+          183.6,
+          147.5
+        ],
+        "clip_pct": 0.0,
+        "dark_pct": 0.0,
+        "warm_rb": 11.0,
+        "sat_pct": 34.5
+      },
+      "diff_mean": 5.52,
+      "changed_pct": 4.28
+    },
+    {
+      "file": "ground-summer.png",
+      "before": {
+        "mean": [
+          155.3,
+          185.7,
+          152.3
+        ],
+        "clip_pct": 0.88,
+        "dark_pct": 0.0,
+        "warm_rb": 3.1,
+        "sat_pct": 34.0
+      },
+      "after": {
+        "mean": [
+          155.2,
+          185.2,
+          150.1
+        ],
+        "clip_pct": 0.88,
+        "dark_pct": 0.0,
+        "warm_rb": 5.1,
+        "sat_pct": 35.0
+      },
+      "diff_mean": 6.15,
+      "changed_pct": 3.78
+    },
+    {
+      "file": "ground-winter.png",
+      "before": {
+        "mean": [
+          185.9,
+          192.9,
+          210.9
+        ],
+        "clip_pct": 0.0,
+        "dark_pct": 0.0,
+        "warm_rb": -25.0,
+        "sat_pct": 14.3
+      },
+      "after": {
+        "mean": [
+          190.8,
+          194.7,
+          207.9
+        ],
+        "clip_pct": 0.0,
+        "dark_pct": 0.0,
+        "warm_rb": -17.1,
+        "sat_pct": 12.0
+      },
+      "diff_mean": 14.08,
+      "changed_pct": 7.51
+    },
+    {
+      "file": "leaf-backlit-autumn.png",
+      "before": {
+        "mean": [
+          164.5,
+          159.5,
+          162.2
+        ],
+        "clip_pct": 0.0,
+        "dark_pct": 0.0,
+        "warm_rb": 2.2,
+        "sat_pct": 42.0
+      },
+      "after": {
+        "mean": [
+          160.6,
+          153.8,
+          153.4
+        ],
+        "clip_pct": 0.29,
+        "dark_pct": 0.0,
+        "warm_rb": 7.3,
+        "sat_pct": 45.7
+      },
+      "diff_mean": 37.76,
+      "changed_pct": 69.82
+    },
+    {
+      "file": "leaf-backlit-spring.png",
+      "before": {
+        "mean": [
+          148.9,
+          174.6,
+          181.0
+        ],
+        "clip_pct": 1.6,
+        "dark_pct": 0.0,
+        "warm_rb": -32.1,
+        "sat_pct": 34.2
+      },
+      "after": {
+        "mean": [
+          142.7,
+          168.9,
+          168.5
+        ],
+        "clip_pct": 0.48,
+        "dark_pct": 0.0,
+        "warm_rb": -25.8,
+        "sat_pct": 40.5
+      },
+      "diff_mean": 37.71,
+      "changed_pct": 68.43
+    },
+    {
+      "file": "leaf-backlit-summer.png",
+      "before": {
+        "mean": [
+          129.0,
+          166.3,
+          172.4
+        ],
+        "clip_pct": 2.28,
+        "dark_pct": 0.0,
+        "warm_rb": -43.3,
+        "sat_pct": 38.6
+      },
+      "after": {
+        "mean": [
+          123.4,
+          162.8,
+          161.0
+        ],
+        "clip_pct": 0.88,
+        "dark_pct": 0.0,
+        "warm_rb": -37.6,
+        "sat_pct": 44.8
+      },
+      "diff_mean": 35.72,
+      "changed_pct": 63.11
+    },
+    {
+      "file": "leaf-backlit-winter.png",
+      "before": {
+        "mean": [
+          149.0,
+          167.4,
+          210.7
+        ],
+        "clip_pct": 5.04,
+        "dark_pct": 0.0,
+        "warm_rb": -61.7,
+        "sat_pct": 31.1
+      },
+      "after": {
+        "mean": [
+          139.1,
+          159.2,
+          201.0
+        ],
+        "clip_pct": 0.43,
+        "dark_pct": 0.0,
+        "warm_rb": -61.9,
+        "sat_pct": 33.5
+      },
+      "diff_mean": 48.65,
+      "changed_pct": 67.72
+    },
+    {
+      "file": "shade-wide-autumn.png",
+      "before": {
+        "mean": [
+          169.3,
+          148.7,
+          126.4
+        ],
+        "clip_pct": 0.0,
+        "dark_pct": 0.0,
+        "warm_rb": 42.9,
+        "sat_pct": 33.4
+      },
+      "after": {
+        "mean": [
+          169.0,
+          149.5,
+          128.6
+        ],
+        "clip_pct": 0.0,
+        "dark_pct": 0.0,
+        "warm_rb": 40.4,
+        "sat_pct": 31.7
+      },
+      "diff_mean": 6.51,
+      "changed_pct": 3.46
+    },
+    {
+      "file": "shade-wide-spring.png",
+      "before": {
+        "mean": [
+          159.3,
+          186.7,
+          146.9
+        ],
+        "clip_pct": 0.0,
+        "dark_pct": 0.0,
+        "warm_rb": 12.4,
+        "sat_pct": 29.5
+      },
+      "after": {
+        "mean": [
+          159.8,
+          186.7,
+          145.6
+        ],
+        "clip_pct": 0.0,
+        "dark_pct": 0.0,
+        "warm_rb": 14.2,
+        "sat_pct": 30.4
+      },
+      "diff_mean": 5.46,
+      "changed_pct": 5.42
+    },
+    {
+      "file": "shade-wide-summer.png",
+      "before": {
+        "mean": [
+          152.5,
+          186.3,
+          147.8
+        ],
+        "clip_pct": 0.96,
+        "dark_pct": 0.0,
+        "warm_rb": 4.7,
+        "sat_pct": 30.2
+      },
+      "after": {
+        "mean": [
+          152.1,
+          185.9,
+          146.2
+        ],
+        "clip_pct": 0.96,
+        "dark_pct": 0.0,
+        "warm_rb": 6.0,
+        "sat_pct": 31.2
+      },
+      "diff_mean": 6.25,
+      "changed_pct": 5.21
+    },
+    {
+      "file": "shade-wide-winter.png",
+      "before": {
+        "mean": [
+          196.9,
+          202.6,
+          216.0
+        ],
+        "clip_pct": 0.0,
+        "dark_pct": 0.0,
+        "warm_rb": -19.1,
+        "sat_pct": 10.1
+      },
+      "after": {
+        "mean": [
+          202.0,
+          204.2,
+          212.6
+        ],
+        "clip_pct": 0.0,
+        "dark_pct": 0.0,
+        "warm_rb": -10.6,
+        "sat_pct": 7.2
+      },
+      "diff_mean": 12.58,
+      "changed_pct": 3.5
+    },
+    {
+      "file": "sun-wide-autumn.png",
+      "before": {
+        "mean": [
+          172.2,
+          183.4,
+          214.4
+        ],
+        "clip_pct": 0.0,
+        "dark_pct": 0.0,
+        "warm_rb": -42.1,
+        "sat_pct": 26.0
+      },
+      "after": {
+        "mean": [
+          151.8,
+          166.4,
+          199.4
+        ],
+        "clip_pct": 0.87,
+        "dark_pct": 0.0,
+        "warm_rb": -47.5,
+        "sat_pct": 32.1
+      },
+      "diff_mean": 61.25,
+      "changed_pct": 82.29
+    },
+    {
+      "file": "sun-wide-spring.png",
+      "before": {
+        "mean": [
+          167.6,
+          187.7,
+          221.1
+        ],
+        "clip_pct": 8.28,
+        "dark_pct": 0.0,
+        "warm_rb": -53.5,
+        "sat_pct": 27.3
+      },
+      "after": {
+        "mean": [
+          147.9,
+          173.0,
+          208.2
+        ],
+        "clip_pct": 0.91,
+        "dark_pct": 0.0,
+        "warm_rb": -60.3,
+        "sat_pct": 33.8
+      },
+      "diff_mean": 57.91,
+      "changed_pct": 76.39
+    },
+    {
+      "file": "sun-wide-summer.png",
+      "before": {
+        "mean": [
+          164.7,
+          187.8,
+          223.4
+        ],
+        "clip_pct": 11.98,
+        "dark_pct": 0.0,
+        "warm_rb": -58.7,
+        "sat_pct": 29.3
+      },
+      "after": {
+        "mean": [
+          144.3,
+          173.2,
+          209.8
+        ],
+        "clip_pct": 3.13,
+        "dark_pct": 0.0,
+        "warm_rb": -65.5,
+        "sat_pct": 36.0
+      },
+      "diff_mean": 58.48,
+      "changed_pct": 78.07
+    },
+    {
+      "file": "sun-wide-winter.png",
+      "before": {
+        "mean": [
+          160.3,
+          179.9,
+          227.2
+        ],
+        "clip_pct": 9.0,
+        "dark_pct": 0.0,
+        "warm_rb": -66.9,
+        "sat_pct": 29.9
+      },
+      "after": {
+        "mean": [
+          144.6,
+          166.9,
+          213.6
+        ],
+        "clip_pct": 1.0,
+        "dark_pct": 0.0,
+        "warm_rb": -68.9,
+        "sat_pct": 33.4
+      },
+      "diff_mean": 59.38,
+      "changed_pct": 80.58
+    }
+  ],
+  "fps": [
+    {
+      "shot": "sun-wide",
+      "season": "spring",
+      "before": 266.8,
+      "after": 189.3,
+      "delta_pct": -29.1
+    },
+    {
+      "shot": "sun-wide",
+      "season": "summer",
+      "before": 257.4,
+      "after": 288.0,
+      "delta_pct": 11.9
+    },
+    {
+      "shot": "sun-wide",
+      "season": "autumn",
+      "before": 269.2,
+      "after": 282.6,
+      "delta_pct": 5.0
+    },
+    {
+      "shot": "sun-wide",
+      "season": "winter",
+      "before": 243.4,
+      "after": 268.8,
+      "delta_pct": 10.4
+    },
+    {
+      "shot": "shade-wide",
+      "season": "spring",
+      "before": 98.4,
+      "after": 126.6,
+      "delta_pct": 28.7
+    },
+    {
+      "shot": "shade-wide",
+      "season": "summer",
+      "before": 90.6,
+      "after": 128.5,
+      "delta_pct": 41.8
+    },
+    {
+      "shot": "shade-wide",
+      "season": "autumn",
+      "before": 96.2,
+      "after": 121.9,
+      "delta_pct": 26.7
+    },
+    {
+      "shot": "shade-wide",
+      "season": "winter",
+      "before": 101.9,
+      "after": 117.4,
+      "delta_pct": 15.3
+    },
+    {
+      "shot": "leaf-backlit",
+      "season": "spring",
+      "before": 86.1,
+      "after": 150.8,
+      "delta_pct": 75.2
+    },
+    {
+      "shot": "leaf-backlit",
+      "season": "summer",
+      "before": 88.9,
+      "after": 156.6,
+      "delta_pct": 76.3
+    },
+    {
+      "shot": "leaf-backlit",
+      "season": "autumn",
+      "before": 99.5,
+      "after": 145.9,
+      "delta_pct": 46.7
+    },
+    {
+      "shot": "leaf-backlit",
+      "season": "winter",
+      "before": 134.4,
+      "after": 137.9,
+      "delta_pct": 2.6
+    },
+    {
+      "shot": "ground",
+      "season": "spring",
+      "before": 161.9,
+      "after": 181.5,
+      "delta_pct": 12.1
+    },
+    {
+      "shot": "ground",
+      "season": "summer",
+      "before": 149.3,
+      "after": 183.3,
+      "delta_pct": 22.8
+    },
+    {
+      "shot": "ground",
+      "season": "autumn",
+      "before": 152.4,
+      "after": 174.1,
+      "delta_pct": 14.2
+    },
+    {
+      "shot": "ground",
+      "season": "winter",
+      "before": 124.3,
+      "after": 175.1,
+      "delta_pct": 40.9
+    }
+  ]
+}

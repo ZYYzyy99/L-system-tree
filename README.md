@@ -16,12 +16,12 @@
 
 | 工具 | 要求 |
 | --- | --- |
-| Visual Studio | VS2019 或 VS2022，安装“使用 C++ 的桌面开发”工作负载，包含对应的 MSVC 工具集和 Windows SDK |
+| Visual Studio | VS2019 / VS2022 / VS2026，安装“使用 C++ 的桌面开发”工作负载，包含对应的 MSVC 工具集和 Windows SDK |
 | CMake | 3.21 或更新版本；终端应能执行 `cmake --version` |
 | Git | 用于克隆仓库；也可下载 ZIP 后解压 |
 | 显卡驱动 | 支持 OpenGL 3.3 Core Profile 的显卡及驱动 |
 
-本机验证环境：VS2019、MSVC v142、Windows SDK 10.0.19041.0、CMake 4.4.3。VS2022 提供配置预设，但尚未在本机验证。
+团队共享预设保留 VS2019 / VS2022；本机（郑源羽，2026-12）验证环境为 **VS2026 18.11、MSVC v145、Windows SDK 10.0.26100、CMake 4.5.0-rc1**。因为团队中只有一人使用 VS2026，VS2026 预设放在被忽略的 `CMakeUserPresets.json`，不写入共享的 `CMakePresets.json`。
 
 GLFW、GLM、Dear ImGui 和 stb 源码/头文件已放在 `Code/include`，无需额外下载，不需要配置 vcpkg 或手动填写库目录。CMake 会编译并链接所需依赖。
 
@@ -61,6 +61,18 @@ cmake --build --preset vs2022-debug --parallel
 ```
 
 生成的解决方案为 `build/vs2022-x64/LSystemTree.sln`，打开后的调试方法相同。
+
+### 使用 VS2026
+
+VS2026 的生成器名称是 `Visual Studio 18 2026`，解决方案为 `.slnx`。共享预设里没有 VS2026，直接指定构建目录即可：
+
+```powershell
+cmake -S . -B build/vs2026-x64 -G "Visual Studio 18 2026" -A x64
+cmake --build build/vs2026-x64 --config Release --target LSystemTree --parallel
+.\Release\LSystemTree.exe
+```
+
+也可在 `CMakeUserPresets.json`（本机文件，已被 `.gitignore` 忽略）中保存 `vs2026-local` / `vs2026-release-local` 预设，之后使用 `cmake --preset vs2026-local` 和 `cmake --build --preset vs2026-release-local`。不要修改共享的 `CMakePresets.json` 来加入个人 VS2026 配置。
 
 ### 编译用于演示的 Release 版本
 
@@ -107,6 +119,17 @@ VS2022 的生成器名称是 `Visual Studio 17 2022`。不要共用不同生成�
 ```powershell
 .\Release\LSystemTree.exe --capture-review Demo/review-next
 ```
+
+### 光照验收截图
+
+`--capture-lighting` 固定种子、风相位和相机，输出四季 × 4 机位（日轮入画 / 阴影面 / 逆光树冠 / 树根地面）共 16 张图 + `capture.json`（含相机与中位帧率）。输出目录必须为空：
+
+```powershell
+.\Release\LSystemTree.exe --capture-lighting Demo/lighting/after
+python tools\lighting_compare.py Demo/lighting/before Demo/lighting/after Demo/lighting/compare
+```
+
+详细参数、before/after 对比和实现说明见 [写实化说明的光照升级章节](README_REALISM.md#310-光照升级新增2026-12)。
 
 ### 可选：运行几何检查
 

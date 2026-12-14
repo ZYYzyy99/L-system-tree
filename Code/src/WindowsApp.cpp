@@ -24,6 +24,7 @@ constexpr float kFogDensity = 0.006f;
 constexpr float kShadowBias = 0.0035f;
 constexpr int   kPCFRadius  = 2;
 constexpr float kExposure   = 0.62f;   // 全场景统一曝光：色调映射前乘，避免各 pass 各写一份
+constexpr float kSkyExposure = 0.85f;  // 天空不叠 ACES，单独控制亮度
 
 std::string assetPath(const std::string& rel) {
     wchar_t buf[MAX_PATH] = {};
@@ -506,26 +507,32 @@ bool WindowsApp::captureLighting(const std::string& directory) {
     bool first = true;
 
     auto grab = [&](const std::string& name, int seasonIndex, const char* shotName, float& fpsOut) {
-        // 冬季先让雪花进入稳定状态；其他季节强度为 0，会自然清空。
-        snowIntensity_ = winterWeight();
+        // 光照验收聚焦光照本身：不画飘雪粒子（地面积雪仍由 mesh 正常渲染），
+        // 否则仰拍日轮时满屏雪花会干扰对比，也破坏逐像素可复现。
+        snowIntensity_ = 0.0f;
         for (int i = 0; i < 10; ++i)
-            snow_.update(0.08f, snowIntensity_, windSpeed_, kWindDir, camera_.target);
+            snow_.update(0.08f, 0.0f, windSpeed_, kWindDir, camera_.target);
 
-        for (int i = 0; i < 4; ++i) {   // 预热：稳定 GPU 状态与粒子
+        for (int i = 0; i < 20; ++i) {   // 预热：稳定 GPU 状态与驱动时钟
             glfwPollEvents();
             render();
         }
 
-        // capture 不 swap，测的是同一渲染路径的 CPU+GPU 帧时间
+        // 逐帧 glFinish 取中位数：比“总帧数/总时间”更抗单帧抖动，适合 before/after 对比
         glFinish();
-        const double t0 = glfwGetTime();
-        constexpr int kFrames = 20;
+        constexpr int kFrames = 40;
+        std::vector<double> frameMs;
+        frameMs.reserve(kFrames);
         for (int i = 0; i < kFrames; ++i) {
+            const double t0 = glfwGetTime();
             glfwPollEvents();
             render();
+            glFinish();
+            frameMs.push_back((glfwGetTime() - t0) * 1000.0);
         }
-        glFinish();
-        fpsOut = (float)(kFrames / std::max(glfwGetTime() - t0, 1e-6));
+        std::sort(frameMs.begin(), frameMs.end());
+        const double medianMs = frameMs[kFrames / 2];
+        fpsOut = (float)(1000.0 / std::max(medianMs, 1e-6));
 
         int w = 0, h = 0;
         glfwGetFramebufferSize(window_, &w, &h);
@@ -579,6 +586,9 @@ void WindowsApp::applyLighting(const Shader& sh, const SeasonLook& look, const g
     sh.set("uLightDir", kSunDir);
     sh.set("uLightColor", look.sunColor * look.sunIntensity);
     sh.set("uAmbient", look.ambient);
+    sh.set("uSkyAmbient", look.skyAmbient);
+    sh.set("uGroundAmbient", look.groundAmbient);
+    sh.set("uTransmissionColor", look.transmissionColor);
     sh.set("uLightSpace", lightMat);
 
     sh.set("uShadowMap", 2);
@@ -801,7 +811,11 @@ void WindowsApp::render() {
     skyShader_.set("uViewProj", proj * glm::mat4(glm::mat3(view)));
     skyShader_.set("uSky", 0);
     skyShader_.set("uTint", look.skyTint);
-    skyShader_.set("uExposure", 1.0f);
+    skyShader_.set("uExposure", kSkyExposure);
+    skyShader_.set("uSunDir", kSunDir);
+    skyShader_.set("uSunColor", look.sunColor);
+    skyShader_.set("uSunSize", 0.65f);
+    skyShader_.set("uSunIntensity", 1.0f);
     sky_.bindTexture(0);
     sky_.draw();
     glDepthMask(GL_TRUE);
@@ -898,8 +912,11 @@ void WindowsApp::render() {
     leafShader_.set("uBlend", blend);
     leafShader_.set("uAlphaCutoff", 0.5f);
     leafShader_.set("uLeafDensity", look.leafDensity);
-    leafShader_.set("uAmbient", look.ambient * 1.7f);
+    // 叶片薄、透光强，保留原先 ambient*1.7 的亮度补偿（分别作用于天空/地面两侧）
+    leafShader_.set("uSkyAmbient", look.skyAmbient * 1.7f);
+    leafShader_.set("uGroundAmbient", look.groundAmbient * 1.7f);
     leafShader_.set("uTransmission", 0.45f);   // 背光透射强度（次表面散射）
+    leafShader_.set("uTransmissionMax", 0.75f); // 透射上限：避免整片叶子发光
     leafShader_.set("uColorJitter", 0.35f);    // 单叶色相抖动幅度
     leafShader_.set("uWindDir", kWindDir);
     leafShader_.set("uWindSpeed", windSpeed_);

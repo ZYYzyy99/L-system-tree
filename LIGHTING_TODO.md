@@ -1,3 +1,13 @@
+### 〇、实施状态（2026-12-14）
+
+- **已完成**：四季太阳色规范化（L1）、曝光统一（L3）、半球环境光（L4）、旋转 Poisson 软阴影（L5）、叶片视角透射/透射色/蜡质高光（L7–L9）、太阳盘/暖光晕/云层 Alpha（L2、L11–L13）、光照验收截图与文档（L16–L17）。
+- **暂缓**：L6（单独地面补光，已由 `groundAmbient` 覆盖）、L10（逐叶法线/厚度随机）。
+- **樱花**：保持独立，本轮未改 `sakura.frag` / `Sakura`。
+- **验收入口**：`.\Release\LSystemTree.exe --capture-lighting Demo\lighting\after`；对比 `python tools\lighting_compare.py Demo\lighting\before Demo\lighting\after Demo\lighting\compare`。完整说明见 [README_REALISM.md 3.10 节](README_REALISM.md#310-光照升级新增2026-12)。
+- **实际落地**：太阳色/强度沿用下表；`kExposure=0.62`、`kSkyExposure=0.85`；PCF 16 tap、约 6 texel；叶片透射 0.45/上限 0.75；日轮角半径 0.65°；云层由 `ProcTex` 写入 Alpha、`skybox.frag` 合成受光/背光色。
+
+---
+
 ### 一、四季太阳光色调设计方案（以原版效果为基准）
 
 在 [WindowsApp.cpp](file:///C:/Users/23587/Desktop/L-system-tree/Code/src/WindowsApp.cpp#L442) 中，最终传给着色器的太阳光是 `uLightColor = look.sunColor * look.sunIntensity`。

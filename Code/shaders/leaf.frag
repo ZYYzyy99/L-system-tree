@@ -16,7 +16,8 @@ uniform vec3  uBaseColor;
 uniform vec3  uLightDir;
 uniform vec3  uLightColor;
 uniform vec3  uCameraPos;
-uniform vec3  uAmbient;
+uniform vec3  uSkyAmbient;
+uniform vec3  uGroundAmbient;
 
 uniform sampler2D uShadowMap;
 uniform int   uShadowEnabled;
@@ -25,6 +26,8 @@ uniform float uShadowTexel;
 uniform int   uPCFRadius;
 
 uniform float uTransmission;   // 次表面散射强度：阳光从叶片背面透出的程度
+uniform vec3  uTransmissionColor; // 透射颜色乘子：按季节偏黄绿/秋橙红
+uniform float uTransmissionMax;   // 透射上限，避免整片叶子发光
 uniform float uColorJitter;    // 单片叶子的色相抖动幅度（0~1）
 uniform float uExposure;       // 曝光参数，色彩分级用
 
@@ -34,7 +37,17 @@ vec3 tonemapACES(vec3 x) {
     return clamp((x * (a * x + b)) / (x * (c * x + d) + e), 0.0, 1.0);
 }
 
-// ---- 阴影：PCF 软阴影 ----
+// ---- 阴影：旋转 Poisson disk 软阴影（与 mesh/grass/decor 同款） ----
+const vec2 kPoissonDisk[16] = vec2[16](
+    vec2(-0.94201624, -0.39906216), vec2( 0.94558609, -0.76890725),
+    vec2(-0.09418410, -0.92938870), vec2( 0.34495938,  0.29387760),
+    vec2(-0.91588581,  0.45771432), vec2(-0.81544232, -0.87912464),
+    vec2(-0.38277543,  0.27676845), vec2( 0.97484398,  0.75648379),
+    vec2( 0.44323325, -0.97511554), vec2( 0.53742981, -0.47373420),
+    vec2(-0.26496911, -0.41893023), vec2( 0.79197514,  0.19090188),
+    vec2(-0.24188840,  0.99706507), vec2(-0.81409955,  0.91437590),
+    vec2( 0.19984126,  0.78641367), vec2( 0.14383161, -0.14100790));
+
 float shadowFactor(vec3 N) {
     if (uShadowEnabled == 0) return 1.0;
     vec3 proj = vLightSpacePos.xyz / vLightSpacePos.w;
@@ -42,16 +55,17 @@ float shadowFactor(vec3 N) {
     if (proj.z > 1.0 || proj.x < 0.0 || proj.x > 1.0 ||
         proj.y < 0.0 || proj.y > 1.0) return 1.0;
     float bias = max(uShadowBias * (1.0 - dot(N, uLightDir)), uShadowBias * 0.2);
+    float angle = fract(sin(dot(gl_FragCoord.xy, vec2(12.9898, 78.233))) * 43758.5453) * 6.2831853;
+    float s = sin(angle), c = cos(angle);
+    mat2 rot = mat2(c, -s, s, c);
+    float radius = float(uPCFRadius) * 3.0;
     float sum = 0.0;
-    int count = 0;
-    for (int x = -uPCFRadius; x <= uPCFRadius; ++x) {
-        for (int y = -uPCFRadius; y <= uPCFRadius; ++y) {
-            float d = texture(uShadowMap, proj.xy + vec2(x, y) * uShadowTexel).r;
-            sum += (proj.z - bias > d) ? 0.0 : 1.0;
-            count++;
-        }
+    for (int i = 0; i < 16; ++i) {
+        vec2 offset = rot * kPoissonDisk[i] * radius;
+        float d = texture(uShadowMap, proj.xy + offset * uShadowTexel).r;
+        sum += (proj.z - bias > d) ? 0.0 : 1.0;
     }
-    return sum / float(count);
+    return sum / 16.0;
 }
 
 void main() {
@@ -74,20 +88,31 @@ void main() {
     vec3 N = normalize(vNormal);
     if (!gl_FrontFacing) N = -N;
     vec3 L = normalize(uLightDir);
+    vec3 V = normalize(uCameraPos - vWorldPos);
 
     float shadow  = shadowFactor(N);
     float ndl     = dot(N, L);
     float wrapped = clamp((ndl + 0.30) / 1.30, 0.0, 1.0);
 
-    // 次表面散射近似：光从叶片背后射入时，薄叶整体透光发亮
+    // 次表面散射近似：光从叶片背后射入时薄叶透光。
+    // 只有逆光（相机-叶片-太阳接近共线）时透射明显；侧看/顺光减弱，避免整片树冠发亮。
     float backlit      = clamp(-ndl, 0.0, 1.0);
-    float transmission = uTransmission * pow(backlit, 1.6);
+    float throughView  = clamp(dot(V, -L), 0.0, 1.0);
+    float viewWeight   = mix(0.22, 1.0, pow(throughView, 1.5));
+    float transmission = min(uTransmission * pow(backlit, 1.6) * viewWeight, uTransmissionMax);
 
-    vec3 ambient = uAmbient * albedo;
+    vec3 ambient = mix(uGroundAmbient, uSkyAmbient, N.y * 0.5 + 0.5) * albedo;
     vec3 diffuse = albedo * uLightColor * wrapped * shadow;
-    vec3 sss     = albedo * uLightColor * transmission * shadow;
+    // 透射色 = 叶色 × 季节乘子：保留叶脉/纹理，而不是直接换成纯黄绿
+    vec3 transTint = clamp(albedo * uTransmissionColor, 0.0, 1.6);
+    vec3 sss = transTint * uLightColor * transmission * shadow;
 
-    vec3 color = ambient + diffuse + sss;
+    // 蜡质层：低强度、视角相关的高光，受阴影抑制（阴影中的叶子不应有亮点）
+    vec3 H = normalize(L + V);
+    float spec = pow(max(dot(N, H), 0.0), 64.0) * 0.045
+               * shadow * smoothstep(0.0, 0.25, ndl);
+
+    vec3 color = ambient + diffuse + sss + uLightColor * spec;
 
     // 色彩分级：曝光 -> ACES -> gamma -> 饱和度恢复
     // 曝光：由 WindowsApp::applyLighting 通过 uExposure 提供（当前 0.62）

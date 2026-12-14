@@ -1,4 +1,4 @@
-﻿#include "Skybox.h"
+#include "Skybox.h"
 #include "ProcTex.h"
 #include <cstdio>
 
@@ -31,8 +31,8 @@ bool Skybox::create(int faceSize, const glm::vec3& sunDirection) {
     glBindTexture(GL_TEXTURE_CUBE_MAP, cubeTex_);
     glPixelStorei(GL_UNPACK_ALIGNMENT, 1);
     for (int i = 0; i < 6; ++i) {
-        glTexImage2D(GL_TEXTURE_CUBE_MAP_POSITIVE_X + i, 0, GL_RGB8, faceSize, faceSize, 0,
-                     GL_RGB, GL_UNSIGNED_BYTE, faces[i].data());
+        glTexImage2D(GL_TEXTURE_CUBE_MAP_POSITIVE_X + i, 0, GL_RGBA8, faceSize, faceSize, 0,
+                     GL_RGBA, GL_UNSIGNED_BYTE, faces[i].data());
     }
     glTexParameteri(GL_TEXTURE_CUBE_MAP, GL_TEXTURE_MIN_FILTER, GL_LINEAR_MIPMAP_LINEAR);
     glTexParameteri(GL_TEXTURE_CUBE_MAP, GL_TEXTURE_MAG_FILTER, GL_LINEAR);

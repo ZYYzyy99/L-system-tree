@@ -274,7 +274,7 @@ albedo *= mix(vec3(1.0), jitterTint, uColorJitter);
     输出 `vWorld` / `vLightSpacePos` 供片元做阴影接收。
   - `Code/shaders/grass.frag`：每片颜色 = 基底绿 *(0.60+0.30*vSeed)（整体调深） + 黄绿偏色（种子 0.42~0.85、权重 0.55）+ 少量枯黄叶
     （种子>0.86 向土黄 mix 0.35）+ **叶尖晒黄、叶根略暗** 渐变（`smoothstep(0.55,1.0,uv.y)*(1.06,1.00,0.86)` 权重 0.45 等）；
-    **PCF 软阴影接收**（与 leaf.frag 同款：uShadowMap=2、9 点采样、bias 修正）——树冠影下草明暗有层次；
+    **PCF 软阴影接收**（与 leaf.frag 同款：uShadowMap=2、16 tap 旋转 Poisson、bias 修正）——树冠影下草明暗有层次；
     光照 `N=(0,1,0)` 全漫反射，整体调深倍率 `*=0.88`；**色彩分级与树冠/土壤同一流水线**：ACES 色调映射 -> gamma -> 饱和度 1.20。
 - 草地**地面质感**优化（mesh.frag 地面分支，uUseNormalMap=0；树干分支不受影响）：
   - **① UV 低频扰动**：采样坐标加 ±0.03 格（约 ±12cm）低频噪声抖动，打散 4m 平铺网格的直线重复感；
@@ -293,6 +293,51 @@ albedo *= mix(vec3(1.0), jitterTint, uColorJitter);
    夏季增强验证（同 exe 同 seed 前后）：草像素饱和度 0.452 -> 0.493、色相 90.8° -> 92.3°、G-R 差距 +16%；
   对照图 [旧单片草 / 新丛生草 / 差异三连](Demo/realism-snapshots/soil/v4-grass-tuft-compare.png)。
 
+## 3.10 光照升级（新增，2026-12）
+
+本轮按 `LIGHTING_CHECKLIST.md` / `LIGHTING_TODO.md` 实施，范围是 **P0 + L1–L5 + L7–L9 + L11–L13 + L16–L17**；L6（单独地面补光）与 L10（逐叶法线随机）暂缓，樱花模块保持独立不动。已明确不做 god rays、太阳高度/时间调节、彩色透光阴影、体积雾和镜头光晕。
+
+### 参数入口
+
+| 项目 | 文件 / 入口 | 当前值 |
+| --- | --- | --- |
+| 四季太阳色/强度 | `Code/src/Season.cpp` → `seasonLook()` | 春 `(1.00,0.93,0.80)×1.38`；夏 `(1.00,0.95,0.84)×1.52`；秋 `(1.00,0.77,0.57)×1.57`；冬 `(1.00,0.88,0.72)×1.22` |
+| 半球环境光 | `SeasonLook::skyAmbient` / `groundAmbient` | 天空侧冷蓝、地面侧偏暖；冬季地面为冷亮灰白 |
+| 场景曝光 | `Code/src/WindowsApp.cpp` → `kExposure` | `0.62`（所有材质统一） |
+| 天空曝光 | `Code/src/WindowsApp.cpp` → `kSkyExposure` | `0.85`（天空不叠 ACES） |
+| 软阴影 | `kPCFRadius` / `kShadowBias`；shader 内 16 tap 旋转 Poisson | 半径 2 × 3.0 = 6 texel；bias `0.0035`；shadow map 4096 |
+| 叶片透射 | `leaf.frag` + `WindowsApp.cpp` | 强度 `0.45`、上限 `0.75`；季节色 `SeasonLook::transmissionColor` |
+| 叶片蜡质高光 | `leaf.frag` | 指数 64、强度 0.045，受 shadow 抑制 |
+| 日轮/光晕 | `Code/shaders/skybox.frag` + `WindowsApp.cpp` | 角半径 `0.65°`；核心白、外围太阳色柔光；固定 `kSunDir` |
+| 云层 | `ProcTex.cpp` → `proc::sky()` + `skybox.frag` | cubemap 改 RGBA8，A 存云量；云受光暖边、背光冷灰 |
+
+### 实现要点
+
+- **L1/L3 太阳色**：`sunColor` 规范为最大分量 1.0 的色相比例，亮度只由 `sunIntensity` 控制；秋季新乘积 `(1.57,1.21,0.89)` 与原版 `(1.12,0.86,0.64)×1.40` 等价，作为最暖基准。冬季从原版偏冷改为偏暖，避免“冬天一定是冷白光”的直觉错误。
+- **L4 半球环境光**：`ambient = mix(groundAmbient, skyAmbient, N.y*0.5+0.5)`，覆盖地面/树干、叶片、草、石头/灌木/野花；叶片保留原先 `×1.7` 的亮度补偿。`uAmbient` 仍保留给樱花等着色器。
+- **L5 软阴影**：`mesh/leaf/grass/decor` 的 5×5 方阵 PCF 统一改为 16 tap 旋转 Poisson disk；逐像素 hash 旋转，半径 6 texel，保持 bias 按 `N·L` 缩放。
+- **L7–L9 叶片**：透射增加 `throughView = dot(V,-L)` 视角因子（逆光明显、侧看/顺光减弱），透射色为 `albedo × transmissionColor`，并有上限；新增低强度、受阴影抑制的蜡质高光。
+- **L11–L13 天空**：从 `proc::sky()` 移除烘焙日轮，避免双太阳；cubemap 改为 RGBA8，A 存云量；`skybox.frag` 用固定 `kSunDir` 实时计算日轮核心 + 柔光，云在受光侧带暖边。太阳附近会“烧穿”云层，防止白盘落在白云上不可见。
+- **樱花隔离**：`sakura.frag` / `Sakura` 不参与本轮光照改动；`applyLighting` 仍设置 `uAmbient`，不给樱花传新 uniform。
+
+### 验收
+
+```powershell
+# 生成 after 矩阵（输出目录必须为空）
+.\Release\LSystemTree.exe --capture-lighting Demo\lighting\after
+
+# 与 before 对比：生成 4 张四季拼图 + 16 张 pair + 指标表
+python tools\lighting_compare.py Demo\lighting\before Demo\lighting\after Demo\lighting\compare
+```
+
+- [日轮入画 before/after](Demo/lighting/compare/compare-sun-wide.png)：移除烘焙日轮后，日轮位置与阴影方向一致，不再是一大块过曝白斑。
+- [树冠逆光 before/after](Demo/lighting/compare/compare-leaf-backlit.png)：叶片透射只在逆光视角明显，春季/夏季叶色更饱和，冬季裸枝可看到日轮从枝间透出。
+- [阴影面 before/after](Demo/lighting/compare/compare-shade-wide.png)：暖阳光 + 冷天空补光，树影边缘更软。
+- [树根地面 before/after](Demo/lighting/compare/compare-ground.png)：树干底部、草根和土壤圈不再死黑，秋季裸土与冬季雪影层次更清楚。
+- 完整数值见 [lighting_summary.md](Demo/lighting/compare/lighting_summary.md)：高光 clip 比例、暗部比例、R-B 色温代理、逐图差异与 FPS。
+
+> 说明：`--capture-lighting` 为光照对比关闭了飘雪粒子（地面积雪仍正常渲染），并固定 seed、风相位与相机，保证逐像素可复现；交互运行时飘雪不受影响。本机 capture 的中位帧率在 1600×900 下多数机位 110–290 FPS，最低约 83 FPS；GPU 时钟/后台负载会让单次 FPS 有波动，最终以交互运行 UI 读数为准。PCF tap 数从 25 降到 16，阴影 pass 本身是减负的。
+
 ## 4. 构建与运行
 
 沿用主 README：VS2026 生成器已在本机验证——
@@ -303,7 +348,16 @@ cmake --build build/vs2026-x64 --config Release --target LSystemTree --parallel
 .\Release\LSystemTree.exe
 ```
 
-只改了 shader 时：`cmake -E copy_directory Code/shaders Release/shaders` 即可热更新。
+VS2026 用户也可在 `CMakeUserPresets.json`（本机文件，已被 `.gitignore` 忽略，不会影响团队共享的 `CMakePresets.json`）中保存 `vs2026-local` / `vs2026-release-local` 预设，之后使用：
+
+```powershell
+cmake --preset vs2026-local
+cmake --build --preset vs2026-release-local
+```
+
+若 `--parallel` 在受限终端里无错误信息退出，去掉 `--parallel` 串行构建即可。
+
+只改了 shader 时：`cmake -E copy_directory Code/shaders Release/shaders` 即可热更新（需重启 exe；运行时读的是 `Release/shaders`）。
 
 ## 5. 命名约定（保持一致）
 
