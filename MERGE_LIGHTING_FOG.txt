@@ -1,0 +1,188 @@
+================================================================================
+L-system-tree 合并留档：光照主体 + 体积雾（可选层）
+================================================================================
+记录时间  2026-12-14 17:30 前后（Asia/Shanghai）
+工作分支  merge/light-into-main
+基线分支  feature/Lovena-BetterLight @ 092545e
+备份      tag backup/better-light-092545e / 分支 backup/better-light
+合并来源  origin/main @ 982a9cb
+合并提交  2882772（双父：5dadb47 + 982a9cb）
+回退提交  5dadb47（撤回草地接触阴影预烘焙）
+
+指导原则（本次合并的唯一判据）
+  雾   = 可选层，类似樱花，可整体开启/关闭，不与主体耦合
+  光照 = 主体优化，行为不因雾的开关而改变
+
+
+================================================================================
+一、怎么走到这一步的
+================================================================================
+1. 组员在未告知的情况下把「动态体积雾 + 四季镜头动画」经 PR #9 合进 main，
+   随后又直接向 main 推了一个提交 982a9cb（默认关闭树下圆形草地、调整岩石/灌木/投影）。
+2. 我们的 9 个光照提交仍停留在旧的 2395977 上，两边从同一点分叉，
+   我们领先 9 个提交、落后 5 个提交。
+3. 直接合并会在 6 个文件、9 个冲突块上卡住，其中「纹理单元 5」是最隐蔽的一处：
+   对方把雾体积纹理固定在 unit 5，而我们当时把草地接触阴影也放在 unit 5，
+   同一个单元不能同时是 sampler3D 和 sampler2D，谁后绑谁生效，属于静默损坏。
+4. 因此先把「草地接触阴影预烘焙」整体回退（本就不满意），再合并。
+   回退后 mesh.frag / grass.frag 完全退出冲突面，纹理单元冲突自动消失。
+
+
+================================================================================
+二、冲突清单与处理方式（5 个文件 / 7 块）
+================================================================================
+文件                          块数  处理
+Code/src/main.cpp               2   取并集：--capture-demo 与 --capture-lighting 并存，
+                                    usage 串同时列出 5 种模式
+Code/include/WindowsApp.h       1   取并集：captureDemo + captureLighting 两个声明；
+                                    新增 applyFog() 声明
+Code/src/WindowsApp.cpp         2   保留双方函数（captureLighting、captureDemo 各一份）；
+                                    applyLighting 里的雾参数抽成 applyFog()
+Code/shaders/skybox.frag        2   保留实时日轮 + RGBA8 云量，接入共享 atmosphere()，
+                                    统一曝光来源
+Code/shaders/decor.frag         1   保留 uSkyAmbient/uGroundAmbient，删掉本地的
+                                    uFogColor/uFogDensity（改由 fog.glsl 提供）
+
+自动合并通过但人工复核过的文件
+  ProcTex.h/.cpp   Shader.cpp   两侧各加了不同函数，无重叠
+  grass.frag       leaf.frag    仅追加雾 include 与调用，光照 uniform 未被破坏
+  mesh.frag                      同上
+  README.md                      两侧文档段落互不覆盖
+
+
+================================================================================
+三、关键决策：怎么让"雾"不黏在"主体"上
+================================================================================
+1. 雾的 uniform 只从一个出口下发
+   新增 WindowsApp::applyFog()，所有 uFogDensity / uMistTime / uMistAmount /
+   uVolume / uMistWind 都在这里设置。applyLighting() 只负责主体光照与曝光，
+   末尾调用一次 applyFog()。想彻底摘掉雾，只需要删这一个函数加一处调用。
+
+2. 关雾 = 数学上的恒等
+   FogSettings::strength() 在 enabled=false 时返回 0，fog.glsl 的 atmosphere()
+   第一行就是 if (uFogDensity <= 0.0) return rgb;，所以关雾时没有额外采样开销，
+   渲染结果等价于"没有雾的那一版"，主体的光照不会因为雾被关掉而发生任何变化。
+
+3. 曝光只有一个主人
+   合并前存在隐患：对方在 applyLighting 里设 uExposure=0.62，随后又对天空
+   覆盖成 1.0；我们则把天空改成 0.85。合并后统一为：
+     场景所有 pass  -> kExposure   = 0.62（唯一来源）
+     天空           -> kSkyExposure = 0.85（在 applyLighting 之后显式覆盖）
+   不再有"先设后覆盖"的幽灵赋值。
+
+4. 天空的层次顺序
+   天空 = 云量混合 -> 曝光+gamma -> 日轮核心/光晕 -> atmosphere()
+   把雾放在日轮之后，雾开时是被雾"蒙住"，雾关时严格等于主体版本。
+
+5. 光照验收强制关雾
+   captureLighting() 里显式 presentation_.fog.enabled = false，
+   保证 A/B 截图只反映光照，不被可选层污染。
+
+6. 顺带清理
+   uAmbient 已经没有任何 shader 引用（叶/草/地面/点缀都改用半球环境光），
+   从 applyLighting 里移除，避免误以为还存在旧通路。
+
+
+================================================================================
+四、过程中发现并修掉的两个真问题
+================================================================================
+1. 纹理单元 5（已随回退消失）
+   对方：glActiveTexture(GL_TEXTURE0+5) 绑 sampler3D 雾体积。
+   Code/src/WindowsApp.cpp 里的 uVolume=5 是雾的采样单元。
+   回退草影后我们不再占用 unit 5，这里保持对方写法，未做改动。
+   后续若要给任何 pass 加 2D 贴图，请从 unit 6 起用。
+
+2. Shader.cpp 的 include 展开是"盲替换第一次出现"
+   原实现用 str.find("#include \"fog.glsl\") 做替换，没有行首锚定。
+   我在 decor.frag 的注释里写了这串字面量，结果雾代码被插进注释中间，
+   shader 直接编译失败（uShadowEnabled 未声明 + #include 未展开）。
+   已改为逐行扫描、只认行首（允许前导空白）的 #include，
+   注释里再提到这串文字也不会踩雷。教训：凡是被 #include 注入的字符串，
+   别在注释里原样复述。
+
+
+================================================================================
+五、验证记录
+================================================================================
+环境    Visual Studio Community 2026 18.11 / CMake 4.5.0-rc1 / x64 / Release
+        GL_VERSION 3.3.0 - Build 32.0.101.8860
+构建    LSystemTree 编译通过（仅有 glfw3.h 里 APIENTRY 重复定义的既有告警）
+        产物 Release/LSystemTree.exe，shader 由 POST_BUILD 自动复制到 Release/shaders
+
+测试    TreeGeometryChecks   PASS（种子 1234/42/2026/0/99 双档密度全过）
+        PresentationChecks    PASS（40 秒循环、暂停接管、雾强度单调性全过）
+
+截图    --capture-lighting  16 张（四季 × 4 机位）全部生成，exit=0
+        --capture-demo      12 张（0/6/14/23/33/40 秒 × 有雾/无雾）全部生成，exit=0
+
+人工比对（雾关闭、纯光照，单位 fps，同一台机器同一次会话内顺序采集）
+        机位             合并后     合并前(092545e)
+        sun-wide          202.4       189.3
+        shade-wide        110.3       126.6
+        leaf-backlit      125.9       150.8
+        ground            177.9       181.5
+        说明：shade/leaf 两个机位约下降 12%~16%，全部来自对方 982a9cb 对
+        岩石/灌木/投影的调整（阴影 pass 里灌木不再做 alpha 裁剪），
+        与光照改动无关；两版都在雾关闭下对比。
+
+启动    交互模式运行 6 秒无异常退出，stderr 为空
+
+
+================================================================================
+六、已知差异与待办（不影响本次验收）
+================================================================================
+1. 树下圆形草地默认半径被对方改成 0（关），所以默认场景里树根是直接插在
+   草地上的，没有土壤圈。这是对方的决定，本次未改回。
+2. Demo/lighting/after/ 里的历史验收图仍是"有土壤圈"的那一版场景，
+   与当前默认画面不再一致。图是当时光照改动的证据，故保持原样未重拍；
+   需要新基线时用 --capture-lighting 输出到新目录即可。
+3. 雾默认是开着的（尊重对方交付的默认值）。要对比主体光照的原始观感，
+   在程序里按 F 关雾，或直接用 --capture-lighting 出图。
+4. FogSettings 目前挂在 Presentation 结构里，属于借用。若后续要让它更像
+   独立模块，可以把它提升成 WindowsApp 的独立成员，DrawUI 里单独一节。
+   本次不动，避免为了整洁去改对方的展示层。
+5. 草地接触阴影（预烘焙方案）已回退，等重新设计。若要做，建议：
+   不要烘到 256² 贴图再按土壤圈 UV 采样，改为在草 shader 里用解析式
+   距离衰减（以树心为圆心，独立于 soilRadius），这样不再依赖土壤圈是否开启。
+
+
+================================================================================
+七、重新编译与运行
+================================================================================
+前置：关掉正在运行的 LSystemTree.exe，否则链接会失败（LNK1168）。
+
+配置 + 编译（在项目根目录执行）
+    cmake --preset vs2026-local -DLSYS_BUILD_TESTS=ON
+    cmake --build build\vs2026-x64 --config Release --target LSystemTree --parallel
+
+测试（可选）
+    cmake --build build\vs2026-x64 --config Release --target TreeGeometryChecks PresentationChecks --parallel
+    ctest --test-dir build\vs2026-x64 -C Release --output-on-failure
+
+运行
+    .\Release\LSystemTree.exe
+
+交互按键
+    空格   播放/暂停四季镜头演示（40 秒一轮）
+    F      开/关雾气（对比主体光照就看这个）
+    H      隐藏/显示控制面板
+    L      叶片显示开关
+    R      重置视角
+    P      截图
+    Esc    退出
+    鼠标左键拖动 = 环绕，滚轮 = 推拉；一旦拖动会自动接管镜头演示。
+
+出图验收（目录必须为空或不存在）
+    .\Release\LSystemTree.exe --capture-lighting tmp\my-lighting
+    .\Release\LSystemTree.exe --capture-demo     tmp\my-demo
+
+回滚
+    git checkout backup/better-light        # 回到合并前的光照分支
+    git checkout merge/light-into-main      # 再切回来
+    git reset --hard 2882772                # 丢弃本地在合并提交之上的改动
+
+推送与 PR（需要时）
+    git push -u origin merge/light-into-main
+    然后在 GitHub 上对 main 开 PR，建议用 squash 合并保持 main 线性。
+
+================================================================================
