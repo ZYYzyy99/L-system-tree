@@ -18,9 +18,10 @@ struct DecorParams {
     int      shrubs    = 16;       // 灌木数量
     int      flowers   = 650;      // 野花数量
     float    radius    = 16.0f;    // 撒点外半径（米）
-    float    rockScale = 1.0f;     // 石头尺寸倍率
-    float    soilRadius = 0.0f;    // 树根土壤圈半径：圈内留空，避免点缀长在裸土上
-    unsigned seed      = 2026u;    // 撒点种子（Rescatter 换一个值即可整片重排）
+    float    rockScale     = 1.0f;    // 石头尺寸倍率
+    float    soilRadius    = 0.0f;    // 树根土壤圈半径：圈内留空，避免点缀长在裸土上
+    float    terrainRelief = 1.0f;    // 地形起伏倍率（用于贴合地面高度）
+    unsigned seed          = 2026u;   // 撒点种子（Rescatter 换一个值即可整片重排）
 };
 
 struct GrassAnchor {

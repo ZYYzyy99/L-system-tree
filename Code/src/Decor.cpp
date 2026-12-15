@@ -1,4 +1,5 @@
 #include "Decor.h"
+#include "Ground.h"
 
 #include <algorithm>
 #include <cmath>
@@ -385,7 +386,7 @@ void pushInstance(std::vector<float>& out, const glm::vec3& pos, const glm::vec3
 // ---------------------------------------------------------------------------
 void appendShadowQuad(std::vector<Vertex>& verts, std::vector<uint32_t>& idx,
                       const glm::vec3& pos, const glm::vec3& scale,
-                      bool isRock, const glm::vec3& sunDir, float strength) {
+                      bool isRock, const glm::vec3& sunDir, float strength, float terrainRelief) {
     const glm::vec2 lightXZ(sunDir.x, sunDir.z);
     const glm::vec2 dir = (glm::length(lightXZ) > 1e-4f) ? -glm::normalize(lightXZ)
                                                          : glm::vec2(1.0f, 0.0f);
@@ -394,7 +395,7 @@ void appendShadowQuad(std::vector<Vertex>& verts, std::vector<uint32_t>& idx,
     // 太阳越低影子越长（cot 仰角），限制上限，避免贴片拉得离谱
     const float cotElev = glm::clamp(glm::length(lightXZ) / std::max(sunDir.y, 0.15f), 0.0f, 2.6f);
     // 贴片要明显大于物体脚印：物体把中间挡掉后，只有露在轮廓外的一圈"根部暗部"看得见，
-// 那一圈才是"站在地上"的关键；再沿光向整体挪一点，让影子偏向背光侧
+    // 那一圈才是"站在地上"的关键；再沿光向整体挪一点，让影子偏向背光侧
     const float footprint = isRock ? std::max(scale.x, scale.z) * 1.28f : scale.x * 0.83f;
     const float height    = isRock ? scale.y * 1.00f : scale.y * 0.95f;
     const float offset    = (isRock ? 0.18f : 0.14f) * cotElev * height;   // 沿光向"拽"出来的距离
@@ -405,14 +406,17 @@ void appendShadowQuad(std::vector<Vertex>& verts, std::vector<uint32_t>& idx,
     const glm::vec2 ay = dir * (footprint * stretch);          // 贴片纵向半轴（沿光向拉长）
     const glm::vec2 c  = center + dir * offset;
 
-    const float y = 0.018f;                                   // 略高于地面，避免 z-fighting
     const glm::vec3 n(0.0f, strength, 0.0f);                  // 长度 = 浓度
+    auto corner = [&](const glm::vec2& p2, const glm::vec2& uv) {
+        const float y = Ground::heightAt(p2.x, p2.y, terrainRelief) + 0.032f;
+        verts.push_back({{p2.x, y, p2.y}, n, uv});
+    };
 
     const uint32_t base = (uint32_t)verts.size();
-    verts.push_back({{c.x - ax.x - ay.x, y, c.y - ax.y - ay.y}, n, {-1.0f, -1.0f}});
-    verts.push_back({{c.x + ax.x - ay.x, y, c.y + ax.y - ay.y}, n, { 1.0f, -1.0f}});
-    verts.push_back({{c.x + ax.x + ay.x, y, c.y + ax.y + ay.y}, n, { 1.0f,  1.0f}});
-    verts.push_back({{c.x - ax.x + ay.x, y, c.y - ax.y + ay.y}, n, {-1.0f,  1.0f}});
+    corner(c - ax - ay, {-1.0f, -1.0f});
+    corner(c + ax - ay, { 1.0f, -1.0f});
+    corner(c + ax + ay, { 1.0f,  1.0f});
+    corner(c - ax + ay, {-1.0f,  1.0f});
     idx.insert(idx.end(), {base, base + 1, base + 2, base, base + 2, base + 3});
 }
 } // namespace
@@ -470,7 +474,8 @@ void Decor::build(const DecorParams& p) {
             const glm::vec3 scale(s * rnd(0.85f, 1.35f), s * rnd(0.55f, 1.00f), s * rnd(0.85f, 1.35f));
             const float yaw = rnd(0.0f, 2.0f * kPi);
             const int variant = std::min(kRockVariants - 1, (int)(u01(rng) * (float)kRockVariants));
-            pushInstance(rockData[variant], glm::vec3(q.x, -0.14f * s, q.y), scale,
+            const float groundY = Ground::heightAt(q.x, q.y, p.terrainRelief);
+            pushInstance(rockData[variant], glm::vec3(q.x, groundY - 0.16f * s, q.y), scale,
                          yaw, u01(rng), 0.0f, u01(rng));
 
             occupied.push_back({q, foot * 0.95f});
@@ -494,7 +499,8 @@ void Decor::build(const DecorParams& p) {
             const float sxz = rnd(0.40f, 0.78f);
             const float sy  = sxz * rnd(0.62f, 1.12f);
             const int variant = (u01(rng) < 0.55f) ? 0 : 1;
-            pushInstance(shrubData[variant], glm::vec3(q.x, 0.0f, q.y),
+            const float groundY = Ground::heightAt(q.x, q.y, p.terrainRelief);
+            pushInstance(shrubData[variant], glm::vec3(q.x, groundY - 0.04f, q.y),
                          glm::vec3(sxz, sy, sxz * rnd(0.68f, 1.0f)), rnd(0.0f, 2.0f * kPi),
                          u01(rng), 0.35f, u01(rng));   // 灌木摆幅比野花小
 
@@ -518,7 +524,8 @@ void Decor::build(const DecorParams& p) {
 
             const float h = rnd(0.18f, 0.38f);            // 株高 18~38 cm
             const float w = h * rnd(0.80f, 1.15f);
-            pushInstance(flowerData, glm::vec3(q.x, 0.0f, q.y),
+            const float groundY = Ground::heightAt(q.x, q.y, p.terrainRelief);
+            pushInstance(flowerData, glm::vec3(q.x, groundY - 0.01f, q.y),
                          glm::vec3(w, h, w), rnd(0.0f, 2.0f * kPi),
                          u01(rng), 1.0f, u01(rng));      // sway=1：野花最软
 
@@ -550,14 +557,14 @@ void Decor::build(const DecorParams& p) {
         for (size_t i = 0; i + kStride <= rockVariant.size(); i += kStride) {
             const glm::vec3 pos(rockVariant[i], rockVariant[i + 1], rockVariant[i + 2]);
             const glm::vec3 scl(rockVariant[i + 3], rockVariant[i + 4], rockVariant[i + 5]);
-            appendShadowQuad(shadowVerts, shadowIdx, pos, scl, true, shadowSun_, 1.00f);
+            appendShadowQuad(shadowVerts, shadowIdx, pos, scl, true, shadowSun_, 1.00f, p.terrainRelief);
         }
     }
     for (const auto& shrubVariant : shrubData) {
         for (size_t i = 0; i + kStride <= shrubVariant.size(); i += kStride) {
             const glm::vec3 pos(shrubVariant[i], shrubVariant[i + 1], shrubVariant[i + 2]);
             const glm::vec3 scl(shrubVariant[i + 3], shrubVariant[i + 4], shrubVariant[i + 5]);
-            appendShadowQuad(shadowVerts, shadowIdx, pos, scl, false, shadowSun_, 0.46f);
+            appendShadowQuad(shadowVerts, shadowIdx, pos, scl, false, shadowSun_, 0.46f, p.terrainRelief);
         }
     }
     shadowMesh_.upload(shadowVerts, shadowIdx);

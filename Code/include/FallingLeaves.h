@@ -38,8 +38,8 @@ public:
     // 清空并重设随机种子：interactive 随机、capture 用固定种子保证可复现
     void reset(unsigned seed);
 
-    // 每帧推进物理（windSpeed<=0 停止生成，已落的继续落完）
-    void update(float dt, float simTime, float windSpeed, const glm::vec3& windDir, float groundY);
+    // 每帧推进物理（windSpeed<=0 停止生成，已落的继续落完；贴合 FBM 地形高度）
+    void update(float dt, float simTime, float windSpeed, const glm::vec3& windDir, float terrainRelief = 1.0f);
 
     // 需先绑定 leafShader_ 且已 set uFalling=1 / uLeafDensity=1（落叶不受季节密度裁剪）
     void draw() const;

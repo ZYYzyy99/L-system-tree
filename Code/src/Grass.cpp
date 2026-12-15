@@ -1,4 +1,5 @@
 #include "Grass.h"
+#include "Ground.h"
 #include <algorithm>
 #include <cmath>
 #include <random>
@@ -9,7 +10,7 @@ constexpr float kInnerRing = 0.38f;   // 树干底座（半径约 0.2m）外留�
 constexpr int   kMaxBlades = 22000;   // 叶片实例上限（1 次 instanced draw，轻量流畅）
 
 void pushTuft(std::vector<float>& inst, int& total,
-              float px, float pz, float tuftH, int blades,
+              float px, float pz, float tuftH, int blades, float terrainRelief,
               std::mt19937& rng, std::uniform_real_distribution<float>& u01) {
     const float centerA = u01(rng) * 2.0f * kPi;
     const float spread  = 0.70f + 1.15f * u01(rng);
@@ -26,7 +27,7 @@ void pushTuft(std::vector<float>& inst, int& total,
         const float s = u01(rng);
 
         inst.push_back(jx);
-        inst.push_back(0.002f);
+        inst.push_back(Ground::heightAt(jx, jz, terrainRelief) - 0.012f);
         inst.push_back(jz);
         inst.push_back(h);
         inst.push_back(w);
@@ -37,7 +38,8 @@ void pushTuft(std::vector<float>& inst, int& total,
 } // namespace
 
 bool Grass::build(float soilRadius, float maxHeight, int density, unsigned seed,
-                  bool naturalMeadow, const std::vector<GrassAnchor>& anchors) {
+                  bool naturalMeadow, const std::vector<GrassAnchor>& anchors,
+                  float terrainRelief) {
     count_ = 0;
     const bool hasSoilRing = (soilRadius > kInnerRing + 0.05f);
     if ((!hasSoilRing && !naturalMeadow) || density <= 0 || maxHeight <= 0.0f) return true;
@@ -71,7 +73,7 @@ bool Grass::build(float soilRadius, float maxHeight, int density, unsigned seed,
                                         u01(rng) * (soilRadius * soilRadius - kInnerRing * kInnerRing));
             const float tuftH = 0.20f + (maxHeight - 0.20f) * u01(rng);
             const int blades  = 5 + (int)(u01(rng) * 4.0f);
-            pushTuft(inst, total, std::cos(ang) * rr, std::sin(ang) * rr, tuftH, blades, rng, u01);
+            pushTuft(inst, total, std::cos(ang) * rr, std::sin(ang) * rr, tuftH, blades, terrainRelief, rng, u01);
         }
     }
 
@@ -94,7 +96,7 @@ bool Grass::build(float soilRadius, float maxHeight, int density, unsigned seed,
                     if (px * px + pz * pz < 0.42f * 0.42f) continue;
                     const float h = (0.11f + 0.15f * u01(rng)) * heightScale;
                     const int blades = 6 + (int)(u01(rng) * 4.0f);
-                    pushTuft(inst, total, px, pz, h, blades, rng, u01);
+                    pushTuft(inst, total, px, pz, h, blades, terrainRelief, rng, u01);
                 }
             }
         }
@@ -111,7 +113,7 @@ bool Grass::build(float soilRadius, float maxHeight, int density, unsigned seed,
                     const float h = (0.13f + 0.17f * u01(rng)) * heightScale;
                     const int blades = 6 + (int)(u01(rng) * 4.0f);
                     pushTuft(inst, total, anchor.pos.x + std::cos(a) * r,
-                             anchor.pos.y + std::sin(a) * r, h, blades, rng, u01);
+                             anchor.pos.y + std::sin(a) * r, h, blades, terrainRelief, rng, u01);
                 }
             } else if (anchor.kind == 1) {
                 // 灌木裙边：5~8 簇遮住灌木根部硬接缝
@@ -122,7 +124,7 @@ bool Grass::build(float soilRadius, float maxHeight, int density, unsigned seed,
                     const float h = (0.15f + 0.18f * u01(rng)) * heightScale;
                     const int blades = 6 + (int)(u01(rng) * 4.0f);
                     pushTuft(inst, total, anchor.pos.x + std::cos(a) * r,
-                             anchor.pos.y + std::sin(a) * r, h, blades, rng, u01);
+                             anchor.pos.y + std::sin(a) * r, h, blades, terrainRelief, rng, u01);
                 }
             } else {
                 // 野花基部：约 65% 的野花伴生 1~2 簇细草，消除细茎孤立感
@@ -134,7 +136,7 @@ bool Grass::build(float soilRadius, float maxHeight, int density, unsigned seed,
                     const float h = (0.10f + 0.14f * u01(rng)) * heightScale;
                     const int blades = 5 + (int)(u01(rng) * 4.0f);
                     pushTuft(inst, total, anchor.pos.x + std::cos(a) * r,
-                             anchor.pos.y + std::sin(a) * r, h, blades, rng, u01);
+                             anchor.pos.y + std::sin(a) * r, h, blades, terrainRelief, rng, u01);
                 }
             }
         }
@@ -156,7 +158,7 @@ bool Grass::build(float soilRadius, float maxHeight, int density, unsigned seed,
                 if (hasSoilRing && px * px + pz * pz < soilRadius * soilRadius) continue;
                 const float h = (0.10f + 0.14f * u01(rng)) * heightScale * (0.85f + 0.25f * distFade);
                 const int blades = 6 + (int)(u01(rng) * 3.0f);
-                pushTuft(inst, total, px, pz, h, blades, rng, u01);
+                pushTuft(inst, total, px, pz, h, blades, terrainRelief, rng, u01);
             }
         }
     }

@@ -49,7 +49,7 @@ bool DebugUI::draw(LSystemParams& p, SeasonCycle& season, bool& shadows,
                    bool& showLeaves, bool& resetView, bool& screenshot,
                    int branches, int leaves, float fps, float& windSpeed,
                    int fallingCount, float& soilRadius, float& soilFeather,
-                   float& grassDensity, float& grassHeight,
+                   float& grassDensity, float& grassHeight, float& terrainRelief,
                    DecorParams& decor, bool& decorEnabled,
                    int decorRocks, int decorShrubs, int decorFlowers) {
     bool dirty = false;
@@ -117,6 +117,7 @@ bool DebugUI::draw(LSystemParams& p, SeasonCycle& season, bool& shadows,
             windSpeed = 0.0f;   // Wind 滑块一并归零
             soilRadius = 0.0f; soilFeather = 0.12f;
             grassDensity = 75.0f; grassHeight = 0.45f;   // Ground 滑块
+            terrainRelief = 1.0f;
             decor = DecorParams{};                       // Environment 面板
             decorEnabled = true;
             dirty = true;
@@ -136,6 +137,8 @@ bool DebugUI::draw(LSystemParams& p, SeasonCycle& season, bool& shadows,
 
     if (ImGui::CollapsingHeader("Ground")) {
         ImGui::PushItemWidth(180.0f);
+        ImGui::SliderFloat("Terrain relief", &terrainRelief, 0.0f, 2.0f, "%.2fx");
+        ImGui::SetItemTooltip("Procedural FBM hill height multiplier (0 = flat plane).");
         ImGui::SliderFloat("Soil radius", &soilRadius, 0.0f, 8.0f, "%.1f m");
         ImGui::SetItemTooltip("Soil and grass patch around the roots. 0 = off.");
         ImGui::BeginDisabled(soilRadius <= 0.0f);

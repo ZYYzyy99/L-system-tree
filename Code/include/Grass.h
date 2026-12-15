@@ -15,7 +15,8 @@ class Grass {
 public:
     bool build(float soilRadius, float maxHeight, int density, unsigned seed,
                bool naturalMeadow = false,
-               const std::vector<GrassAnchor>& anchors = {});
+               const std::vector<GrassAnchor>& anchors = {},
+               float terrainRelief = 1.0f);
     void drawInstanced() const { if (count_ > 0) mesh_.drawInstanced(count_); }
     bool empty() const { return count_ <= 0; }
     int  count() const { return count_; }

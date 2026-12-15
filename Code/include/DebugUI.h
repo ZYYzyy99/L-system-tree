@@ -20,7 +20,7 @@ public:
               bool& showLeaves, bool& resetView, bool& screenshot,
               int branchCount, int leafCount, float fps, float& windSpeed,
               int fallingCount, float& soilRadius, float& soilFeather,
-              float& grassDensity, float& grassHeight,
+              float& grassDensity, float& grassHeight, float& terrainRelief,
               DecorParams& decor, bool& decorEnabled,
               int decorRocks, int decorShrubs, int decorFlowers);
     void endFrame();

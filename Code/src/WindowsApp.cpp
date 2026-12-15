@@ -115,7 +115,8 @@ bool WindowsApp::init(const char* title, int width, int height, bool visible) {
     glBindTexture(GL_TEXTURE_3D, 0);
 
     if (!sky_.create(256, kSunDir))    return false;
-    if (!ground_.create(180.0f, 4.0f)) return false;
+    if (!ground_.create(180.0f, 4.0f, terrainRelief_)) return false;
+    lastTerrainRelief_ = terrainRelief_;
     if (!shadow_.create(4096))         return false;
 
     season_.setPhase(1.0f);
@@ -185,13 +186,17 @@ void WindowsApp::run() {
                                     tree_.branchCount(), tree_.leafCount(), fps_,
                                     windSpeed_, params_.sakura ? sakura_.airborne() : falling_.count(),
                                     soilRadius_, soilFeather_,
-                                    grassDensity_, grassHeight_,
+                                    grassDensity_, grassHeight_, terrainRelief_,
                                     decorParams_, decorEnabled_,
                                     decor_.rockCount(), decor_.shrubCount(), decor_.flowerCount());
         if (dirty) {
             tree_.rebuild(params_);
             falling_.reset(params_.seed);
             if (params_.sakura) sakura_.rebuild(tree_.leafSites(), params_.seed);
+        }
+        if (terrainRelief_ != lastTerrainRelief_) {
+            ground_.rebuildMesh(terrainRelief_);
+            lastTerrainRelief_ = terrainRelief_;
         }
         buildDecor();   // 点缀数量/半径/尺寸/种子变化时自动重撒（先于草簇，提供贴边锚点）
         buildGrass();   // 草密度/高度/土壤半径/点缀锚点变化时自动重建
@@ -206,7 +211,7 @@ void WindowsApp::run() {
             sakura_.update(dt, spring, windSpeed_, kWindDir);
         }
         const bool shedLeaves = !params_.sakura || (season_.phase() >= 1 && season_.phase() < 3);
-        falling_.update(dt, windTime_, shedLeaves ? windSpeed_ : 0.0f, kWindDir, 0.0f);
+        falling_.update(dt, windTime_, shedLeaves ? windSpeed_ : 0.0f, kWindDir, terrainRelief_);
 
         // 降雪：强度跟随"冬季权重"，其它季节自动为 0
         snowIntensity_ = winterWeight();
@@ -280,7 +285,7 @@ bool WindowsApp::captureReview(const std::string& directory) {
     falling_.reset((unsigned)(1234u + (unsigned)(windSpeed_ * 131.0f)));   // 同风速 -> 同一串落叶，可复现
     for (int i = 0; i < 18 && windSpeed_ > 0.01f; ++i) {   // 预热：首张图即有落叶，又不全漂出视野
         fallSimTime_ += 0.34f;
-        falling_.update(0.34f, fallSimTime_, windSpeed_, kWindDir, 0.0f);
+        falling_.update(0.34f, fallSimTime_, windSpeed_, kWindDir, terrainRelief_);
     }
     params_ = LSystemParams{};
     resetComparisonView();
@@ -299,11 +304,11 @@ bool WindowsApp::captureReview(const std::string& directory) {
                      tree_.branchCount(),tree_.leafCount(),fps_,
                      windSpeed_,falling_.count(),
                      soilRadius_,soilFeather_,
-                     grassDensity_,grassHeight_,
+                     grassDensity_,grassHeight_,terrainRelief_,
                      decorParams_,decorEnabled_,
                      decor_.rockCount(),decor_.shrubCount(),decor_.flowerCount());
             fallSimTime_ += 0.34f;              // 落叶固定推进（与风时间一致，可复现）
-            falling_.update(0.34f, fallSimTime_, windSpeed_, kWindDir, 0.0f);
+            falling_.update(0.34f, fallSimTime_, windSpeed_, kWindDir, terrainRelief_);
             render(); ui_.endFrame();
             if(frame<2) glfwSwapBuffers(window_);
         }
@@ -832,27 +837,30 @@ void WindowsApp::shadowPass(const glm::mat4& lightMat, const SeasonLook& look, i
     glEnable(GL_CULL_FACE);
 }
 
-// 自然丛生草簇 + 土壤圈草地：密度/高度/半径/树种子/点缀变化时才重建（实例化，代价低）
+// 自然丛生草簇 + 土壤圈草地：密度/高度/半径/树种子/点缀/地形起伏变化时才重建
 void WindowsApp::buildGrass() {
     const float d = grassDensity_, h = grassHeight_, r = soilRadius_, s = (float)params_.seed;
     const bool meadow = decorEnabled_;
     const unsigned decorSig = decorParams_.seed ^ ((unsigned)decor_.grassAnchors().size() * 2654435761u);
     if (d == lastGrassDensity_ && h == lastGrassHeight_ && r == lastGrassRadius_ &&
-        s == lastGrassSeed_ && meadow == lastGrassMeadow_ && decorSig == lastGrassDecorSig_) return;
+        s == lastGrassSeed_ && meadow == lastGrassMeadow_ && decorSig == lastGrassDecorSig_ &&
+        terrainRelief_ == lastGrassRelief_) return;
     lastGrassDensity_ = d; lastGrassHeight_ = h; lastGrassRadius_ = r;
     lastGrassSeed_ = s; lastGrassMeadow_ = meadow; lastGrassDecorSig_ = decorSig;
+    lastGrassRelief_ = terrainRelief_;
     grass_.build(r, h, (int)d, params_.seed, meadow,
-                 meadow ? decor_.grassAnchors() : std::vector<GrassAnchor>{});
+                 meadow ? decor_.grassAnchors() : std::vector<GrassAnchor>{}, terrainRelief_);
 }
 
-// 环境点缀：数量/半径/尺寸/种子/土壤半径任一变化才重新撒点（确定性，capture 可复现）
+// 环境点缀：数量/半径/尺寸/种子/土壤半径/地形起伏任一变化才重新撒点（确定性，capture 可复现）
 void WindowsApp::buildDecor() {
-    decorParams_.soilRadius = soilRadius_;   // 土壤圈内保持干净：点缀从圈外开始长
+    decorParams_.soilRadius    = soilRadius_;   // 土壤圈内保持干净：点缀从圈外开始长
+    decorParams_.terrainRelief = terrainRelief_;
     const DecorParams& p = decorParams_;
     if (p.rocks   == lastDecorRocks_  && p.shrubs   == lastDecorShrubs_ &&
         p.flowers == lastDecorFlowers_ && p.radius  == lastDecorRadius_ &&
         p.rockScale == lastDecorRockScale_ && p.seed == lastDecorSeed_ &&
-        p.soilRadius == lastDecorSoil_) return;
+        p.soilRadius == lastDecorSoil_ && p.terrainRelief == lastDecorRelief_) return;
 
     lastDecorRocks_   = p.rocks;
     lastDecorShrubs_  = p.shrubs;
@@ -861,6 +869,7 @@ void WindowsApp::buildDecor() {
     lastDecorRockScale_ = p.rockScale;
     lastDecorSeed_    = p.seed;
     lastDecorSoil_    = p.soilRadius;
+    lastDecorRelief_  = p.terrainRelief;
     decor_.setSunDir(kSunDir);   // 接地阴影的拉伸/偏移跟着场景太阳走
     decor_.build(p);
 }

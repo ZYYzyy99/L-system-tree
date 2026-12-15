@@ -1,4 +1,5 @@
 #include "FallingLeaves.h"
+#include "Ground.h"
 #include <algorithm>
 #include <cmath>
 
@@ -129,7 +130,7 @@ void FallingLeaves::uploadInstances() {
 }
 
 void FallingLeaves::update(float dt, float simTime, float windSpeed,
-                           const glm::vec3& windDir, float groundY) {
+                           const glm::vec3& windDir, float terrainRelief) {
     if (!valid()) return;
     spawn(dt, simTime, windSpeed, windDir);
 
@@ -154,9 +155,10 @@ void FallingLeaves::update(float dt, float simTime, float windSpeed,
         const float sway = l.flutAmp * sinf(simTime * l.flutFreq + l.phase) * swayScale;
         l.pos += (l.vel + perp * sway) * dt;
         l.rot  += l.rotVel * dt;
-        // 落地：停在 y=地面，缩小淡出后回收
-        if (l.pos.y <= groundY) {
-            l.pos.y  = groundY;
+        // 落地：停在当前世界坐标的地形表面，缩小淡出后回收
+        const float gy = Ground::heightAt(l.pos.x, l.pos.z, terrainRelief);
+        if (l.pos.y <= gy) {
+            l.pos.y  = gy;
             l.vel    = glm::vec3(l.vel.x * 0.4f, 0.0f, l.vel.z * 0.4f);
             l.settle = 0.0f;
         }

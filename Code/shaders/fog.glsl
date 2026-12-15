@@ -46,14 +46,15 @@ vec3 atmosphere(vec3 rgb, vec3 world) {
     vec3 farColor = mix(rgb, uFogColor, 1.0 - exp(-haze));
     if (uMistAmount <= 0.0 || range <= 0.5) return farColor;
 
-    // Intersect the view ray with the vertical mist slab y in [0, yTop].
+    // Intersect the view ray with the vertical mist slab y in [yMin, yTop] (covers terrain valleys).
+    float yMin = -3.5;
     float yTop = 1.50 * uFogHeight;
     float yBegin = 0.0;
     float yEnd = d;
     if (abs(ray.y) < 1e-4) {
-        if (uCameraPos.y < 0.0 || uCameraPos.y > yTop) return farColor;
+        if (uCameraPos.y < yMin || uCameraPos.y > yTop) return farColor;
     } else {
-        float t0 = -uCameraPos.y / ray.y;
+        float t0 = (yMin - uCameraPos.y) / ray.y;
         float t1 = (yTop - uCameraPos.y) / ray.y;
         yBegin = min(t0, t1);
         yEnd = max(t0, t1);

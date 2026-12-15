@@ -133,8 +133,8 @@ vec3 appliedNormal(vec3 N) {
         float hC = fbm2(p);
         float hX = fbm2(p + vec2(eps, 0.0));
         float hZ = fbm2(p + vec2(0.0, eps));
-        vec3 bump = vec3((hC - hX) * 1.15 * reliefFade, 1.0, (hC - hZ) * 1.15 * reliefFade);
-        return normalize(bump);
+        // 在实际地形坡面法线 N 上叠加微扰，保留大尺度山丘明暗
+        return normalize(N + vec3(hC - hX, 0.0, hC - hZ) * (1.15 * reliefFade));
     }
 
     vec3 dp1 = dFdx(vWorldPos);
@@ -179,6 +179,11 @@ void main() {
         vec3 flatGrass = mix(textureLod(uTexA, gUV, 9.0).rgb,
                              textureLod(uTexB, gUV, 9.0).rgb, uBlend) * uBaseColor;
         albedo = mix(albedo, flatGrass, farFade);
+        //  ④ 地形高低与坡度色彩微调：低谷更润深、丘顶略暖亮、陡坡露微土色，拉开地形层次
+        float elevTint = clamp(vWorldPos.y * 0.14, -0.18, 0.22);
+        albedo *= mix(vec3(0.90, 0.96, 0.92), vec3(1.08, 1.04, 0.94), elevTint * 2.5 + 0.45);
+        float slope = clamp(1.0 - normalize(vNormal).y, 0.0, 1.0);
+        albedo = mix(albedo, uSoilColor * 0.85, smoothstep(0.03, 0.22, slope) * 0.35);
     }
 
     float nBig  = fbm2(wp * 0.22);           // 4~5 米尺度的大斑块

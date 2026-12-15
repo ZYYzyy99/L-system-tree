@@ -96,8 +96,11 @@ private:
     float soilFeather_ = 0.12f;  // 土壤圈边缘过渡宽度（0~1，默认窄边不留绿雾）
     float grassDensity_ = 75.0f; // 土壤圈上的草密度（丛/m²，0 = 关闭）；每丛 5~8 片叶
     float grassHeight_  = 0.45f; // 草叶高度上限（米）；每株随机 [0.20, 上限]，不高不矮
+    float terrainRelief_ = 1.0f; // FBM 地形起伏倍率（0 = 纯平面，1 = 自然丘陵）
+    float lastTerrainRelief_ = 1.0f;
     float lastGrassDensity_ = -1.0f, lastGrassHeight_ = -1.0f;
     float lastGrassRadius_  = -1.0f, lastGrassSeed_    = -1.0f;   // 重建去重
+    float lastGrassRelief_  = -1.0f;
     bool  lastGrassMeadow_  = false;
     unsigned lastGrassDecorSig_ = 0;
     Grass grass_;              // 土壤圈 + 自然丛生草簇（实例化草叶）
@@ -108,6 +111,7 @@ private:
     bool        decorEnabled_ = true;            // 总开关（--no-decor 可关，便于 A/B 对比）
     int         lastDecorRocks_ = -1, lastDecorShrubs_ = -1, lastDecorFlowers_ = -1;
     float       lastDecorRadius_ = -1.0f, lastDecorRockScale_ = -1.0f, lastDecorSoil_ = -1.0f;
+    float       lastDecorRelief_ = -1.0f;
     unsigned    lastDecorSeed_ = 0;              // 重建去重
 
     Sakura sakura_;
