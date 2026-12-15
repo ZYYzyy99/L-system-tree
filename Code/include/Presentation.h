@@ -5,7 +5,7 @@
 struct FogSettings {
     bool enabled = true, seasonal = true, low = true, dynamic = true;
     float volume = 1.f;
-    float density = 0.013f, height = 2.8f, speed = 0.45f;
+    float density = 0.013f, height = 2.2f, range = 18.f, speed = 0.45f;
     float strength(const SeasonCycle&, float snow, float time) const;
 };
 

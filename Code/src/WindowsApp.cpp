@@ -587,6 +587,11 @@ bool WindowsApp::captureDemo(const std::string& directory) {
     glfwGetFramebufferSize(window_, &w, &h);
     presentation_.toggle();
     float last = 0;
+
+    std::ofstream record(folder / "capture.json");
+    record << "{\n  \"images\": [\n";
+    bool first = true;
+
     for (int t : {0, 6, 14, 23, 33, 40}) {
         presentation_.update(t - last, camera_, season_);
         last = windTime_ = float(t);
@@ -595,11 +600,36 @@ bool WindowsApp::captureDemo(const std::string& directory) {
             snow_.update(0.08f, snowIntensity_, windSpeed_, kWindDir, camera_.target);
         for (bool fog : {false, true}) {
             presentation_.fog.enabled = fog;
-            render();
-            const auto file = folder / (std::to_string(t) + (fog ? "-fog.png" : "-clear.png"));
-            if (!saveFramebufferPng(file.string(), w, h)) return false;
+            for (int i = 0; i < 6; ++i) {
+                glfwPollEvents();
+                render();
+            }
+            glFinish();
+            constexpr int kFrames = 25;
+            std::vector<double> frameMs;
+            frameMs.reserve(kFrames);
+            for (int i = 0; i < kFrames; ++i) {
+                const double t0 = glfwGetTime();
+                glfwPollEvents();
+                render();
+                glFinish();
+                frameMs.push_back((glfwGetTime() - t0) * 1000.0);
+            }
+            std::sort(frameMs.begin(), frameMs.end());
+            const double medianMs = frameMs[kFrames / 2];
+            const double fps = 1000.0 / std::max(medianMs, 1e-6);
+
+            const std::string name = std::to_string(t) + (fog ? "-fog.png" : "-clear.png");
+            if (!saveFramebufferPng((folder / name).string(), w, h)) return false;
+            if (!first) record << ",\n";
+            first = false;
+            record << "    {\"file\": \"" << name << "\", \"time\": " << t
+                   << ", \"fog\": " << (fog ? "true" : "false")
+                   << ", \"ms\": " << medianMs << ", \"fps\": " << fps << "}";
+            glfwSwapBuffers(window_);
         }
     }
+    record << "\n  ]\n}\n";
     return true;
 }
 
@@ -650,6 +680,7 @@ void WindowsApp::applyFog(const Shader& sh, const SeasonLook& look) const {
     sh.set("uMistTime", fog.dynamic ? windTime_ * fog.speed : 0.f);
     sh.set("uFogHeight", fog.height);
     sh.set("uMistAmount", fog.low ? fog.volume : 0.f);
+    sh.set("uMistRange", fog.range);
     sh.set("uVolume", 5);
     sh.set("uMistWind", kWindDir * (0.65f + 0.24f * windSpeed_));
 }
@@ -856,26 +887,6 @@ void WindowsApp::render() {
     glBindTexture(GL_TEXTURE_3D, fogVolume_);
     shadow_.bindTexture(2);
 
-    // 天空盒
-    glDepthMask(GL_FALSE);
-    glDepthFunc(GL_LEQUAL);
-    glDisable(GL_CULL_FACE);
-    skyShader_.use();
-    skyShader_.set("uViewProj", proj * glm::mat4(glm::mat3(view)));
-    skyShader_.set("uSky", 0);
-    applyLighting(skyShader_, look, lightMat);
-    skyShader_.set("uTint", look.skyTint);
-    skyShader_.set("uExposure", kSkyExposure);
-    skyShader_.set("uSunDir", kSunDir);
-    skyShader_.set("uSunColor", look.sunColor);
-    skyShader_.set("uSunSize", 0.65f);
-    skyShader_.set("uSunIntensity", 1.0f);
-    sky_.bindTexture(0);
-    sky_.draw();
-    glDepthMask(GL_TRUE);
-    glDepthFunc(GL_LESS);
-    glEnable(GL_CULL_FACE);
-
     // 地面（单张草地贴图，A/B 指向同一张；不启用树皮法线贴图）
     meshShader_.use();
     applyLighting(meshShader_, look, lightMat);
@@ -954,53 +965,75 @@ void WindowsApp::render() {
     tree_.drawTrunk();
 
     // 叶子
-    if (!showLeaves_) { drawSnow(vp, view); return; }
-    leafShader_.use();
-    applyLighting(leafShader_, look, lightMat);
-    leafShader_.set("uViewProj", vp);
-    leafShader_.set("uBaseColor", look.leafTint);
-    leafShader_.set("uTexA", 0);
-    leafShader_.set("uTexB", 1);
-    leafShader_.set("uBlend", blend);
-    leafShader_.set("uAlphaCutoff", 0.5f);
-    leafShader_.set("uLeafDensity", look.leafDensity);
-    // 叶片薄、透光强，保留原先 ambient*1.7 的亮度补偿（分别作用于天空/地面两侧）
-    leafShader_.set("uSkyAmbient", look.skyAmbient * 1.7f);
-    leafShader_.set("uGroundAmbient", look.groundAmbient * 1.7f);
-    leafShader_.set("uTransmission", 0.45f);   // 背光透射强度（次表面散射）
-    leafShader_.set("uTransmissionMax", 0.75f); // 透射上限：避免整片叶子发光
-    leafShader_.set("uColorJitter", 0.35f);    // 单叶色相抖动幅度
-    leafShader_.set("uWindDir", kWindDir);
-    leafShader_.set("uWindSpeed", windSpeed_);
-    leafShader_.set("uTime", windTime_);
-    leafShader_.set("uTreeHeight", tree_.height());
-    // 树冠半径（render 与 shadowPass 是两个函数，各算一份）
-    float crownR2 = 0.0f;
-    for (const auto& s : tree_.leafSites())
-        crownR2 = std::max(crownR2, glm::length(glm::vec2(s.position.x, s.position.z)));
-    leafShader_.set("uCrownRadius", crownR2);
-    leafTex_[iA].bind(0);
-    leafTex_[iB].bind(1);
+    if (showLeaves_) {
+        leafShader_.use();
+        applyLighting(leafShader_, look, lightMat);
+        leafShader_.set("uViewProj", vp);
+        leafShader_.set("uBaseColor", look.leafTint);
+        leafShader_.set("uTexA", 0);
+        leafShader_.set("uTexB", 1);
+        leafShader_.set("uBlend", blend);
+        leafShader_.set("uAlphaCutoff", 0.5f);
+        leafShader_.set("uLeafDensity", look.leafDensity);
+        // 叶片薄、透光强，保留原先 ambient*1.7 的亮度补偿（分别作用于天空/地面两侧）
+        leafShader_.set("uSkyAmbient", look.skyAmbient * 1.7f);
+        leafShader_.set("uGroundAmbient", look.groundAmbient * 1.7f);
+        leafShader_.set("uTransmission", 0.45f);   // 背光透射强度（次表面散射）
+        leafShader_.set("uTransmissionMax", 0.75f); // 透射上限：避免整片叶子发光
+        leafShader_.set("uColorJitter", 0.35f);    // 单叶色相抖动幅度
+        leafShader_.set("uWindDir", kWindDir);
+        leafShader_.set("uWindSpeed", windSpeed_);
+        leafShader_.set("uTime", windTime_);
+        leafShader_.set("uTreeHeight", tree_.height());
+        // 树冠半径（render 与 shadowPass 是两个函数，各算一份）
+        float crownR2 = 0.0f;
+        for (const auto& s : tree_.leafSites())
+            crownR2 = std::max(crownR2, glm::length(glm::vec2(s.position.x, s.position.z)));
+        leafShader_.set("uCrownRadius", crownR2);
+        leafTex_[iA].bind(0);
+        leafTex_[iB].bind(1);
 
-    glDisable(GL_CULL_FACE);
-    glEnable(GL_SAMPLE_ALPHA_TO_COVERAGE);
-    tree_.drawLeaves();
+        glDisable(GL_CULL_FACE);
+        glEnable(GL_SAMPLE_ALPHA_TO_COVERAGE);
+        tree_.drawLeaves();
 
-    // 落叶：复用 leafShader 的实例布局，挂 uFalling=1 走 billboard 分支；
-    // 坐标=CPU 物理结果，不受季节密度裁剪（uLeafDensity 置 1，vThreshold 恒 < 1）
-    leafShader_.set("uFalling", 1);
-    leafShader_.set("uLeafDensity", 1.0f);
-    if (!params_.sakura || (season_.phase() >= 1 && season_.phase() < 3))
-        falling_.draw();
-    leafShader_.set("uFalling", 0);
-    leafShader_.set("uLeafDensity", look.leafDensity);
+        // 落叶：复用 leafShader 的实例布局，挂 uFalling=1 走 billboard 分支；
+        // 坐标=CPU 物理结果，不受季节密度裁剪（uLeafDensity 置 1，vThreshold 恒 < 1）
+        leafShader_.set("uFalling", 1);
+        leafShader_.set("uLeafDensity", 1.0f);
+        if (!params_.sakura || (season_.phase() >= 1 && season_.phase() < 3))
+            falling_.draw();
+        leafShader_.set("uFalling", 0);
+        leafShader_.set("uLeafDensity", look.leafDensity);
 
-    glDisable(GL_SAMPLE_ALPHA_TO_COVERAGE);
-    if (params_.sakura) {
-        sakuraShader_.use();
-        applyLighting(sakuraShader_, look, lightMat);
-        sakura_.draw(sakuraShader_, vp, windTime_, windSpeed_, kWindDir, tree_.height(), false);
+        glDisable(GL_SAMPLE_ALPHA_TO_COVERAGE);
+        if (params_.sakura) {
+            sakuraShader_.use();
+            applyLighting(sakuraShader_, look, lightMat);
+            sakura_.draw(sakuraShader_, vp, windTime_, windSpeed_, kWindDir, tree_.height(), false);
+        }
+        glEnable(GL_CULL_FACE);
     }
+
+    // 天空盒放在所有不透明物体之后绘制：利用 clip.xyww + GL_LEQUAL 走 Early-Z，
+    // 避免被地面/树干/树叶遮挡的像素白跑一遍天空着色与体积雾步进。
+    glDepthMask(GL_FALSE);
+    glDepthFunc(GL_LEQUAL);
+    glDisable(GL_CULL_FACE);
+    skyShader_.use();
+    skyShader_.set("uViewProj", proj * glm::mat4(glm::mat3(view)));
+    skyShader_.set("uSky", 0);
+    applyLighting(skyShader_, look, lightMat);
+    skyShader_.set("uTint", look.skyTint);
+    skyShader_.set("uExposure", kSkyExposure);
+    skyShader_.set("uSunDir", kSunDir);
+    skyShader_.set("uSunColor", look.sunColor);
+    skyShader_.set("uSunSize", 0.65f);
+    skyShader_.set("uSunIntensity", 1.0f);
+    sky_.bindTexture(0);
+    sky_.draw();
+    glDepthMask(GL_TRUE);
+    glDepthFunc(GL_LESS);
     glEnable(GL_CULL_FACE);
 
     drawSnow(vp, view);   // 雪最后画：半透明，不写深度
