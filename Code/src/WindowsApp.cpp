@@ -127,9 +127,9 @@ bool WindowsApp::init(const char* title, int width, int height, bool visible) {
     std::printf("[Tree] branches=%d leaves=%d\n", tree_.branchCount(), tree_.leafCount());
     falling_.init(&tree_.leafSites());   // 落叶出生点：从树冠真实叶片位置采样
     falling_.reset(params_.seed);
-    for (int i = 0; i < 220; ++i) {      // 启动预热 ~11 秒：首帧即呈现自然初落散叶与飘叶
+    for (int i = 0; i < 650; ++i) {      // 启动预热 ~32.5 秒：自然缓落速率下首帧即呈现约 195 片立体初落散叶与零星飘叶
         windTime_ = (float)(i + 1) * 0.05f;
-        falling_.update(0.05f, windTime_, windSpeed_, kWindDir, terrainRelief_, 1.0f, 0.0f);
+        falling_.update(0.05f, windTime_, windSpeed_, kWindDir, terrainRelief_, 1.0f, 0.0f, 1.0f, false);
     }
     snow_.init(5000);                    // 降雪粒子（冬季才可见）
     rain_.init(4500, 700);               // 降雨雨丝 + 地面水花涟漪
@@ -191,44 +191,72 @@ void WindowsApp::run() {
 
         ui_.beginFrame();
         bool resetView = false;
+        bool addLeafPile = false;
         bool clearLeafPile = false;
         const bool dirty = presentation_.visible && ui_.draw(params_, season_, shadows_,
                                     showLeaves_, resetView, screenshot_,
                                     tree_.branchCount(), tree_.leafCount(), fps_,
                                     windSpeed_, params_.sakura ? sakura_.airborne() : falling_.count(),
-                                    falling_.settledCount(), clearLeafPile,
+                                    falling_.settledCount(), addLeafPile, clearLeafPile,
                                     soilRadius_, soilFeather_,
                                     grassDensity_, grassHeight_, terrainRelief_,
                                     decorParams_, decorEnabled_,
-                                    decor_.rockCount(), decor_.shrubCount(), decor_.flowerCount());
+                                    decor_.rockCount(), decor_.shrubCount(), decor_.flowerCount(),
+                                    forestParams_, forestEnabled_, forest_.treeCount());
+        if (addLeafPile) falling_.addPileBurst(350, windSpeed_, kWindDir, terrainRelief_,
+                                               forestEnabled_ ? &forest_ : nullptr);
         if (clearLeafPile) falling_.clearSettled();
         if (dirty) {
             tree_.rebuild(params_);
             falling_.reset(params_.seed);
-            if (params_.sakura) sakura_.rebuild(tree_.leafSites(), params_.seed);
+            if (params_.sakura) {
+                sakura_.rebuild(tree_.leafSites(), params_.seed);
+            } else if (autumnWeight() > 0.12f) {
+                // 切回普通树或切换树形态且处于秋季时，保留自然初落散叶而非清成光地
+                falling_.addPileBurst(195, windSpeed_, kWindDir, terrainRelief_,
+                                      forestEnabled_ ? &forest_ : nullptr);
+            }
         }
         if (terrainRelief_ != lastTerrainRelief_) {
             ground_.rebuildMesh(terrainRelief_);
             falling_.resnapSettled(terrainRelief_);
+            if (params_.sakura) sakura_.resnapTerrain(terrainRelief_);
+            if (forestEnabled_) forest_.resnapTerrain(terrainRelief_);
             lastTerrainRelief_ = terrainRelief_;
         }
         buildDecor();   // 点缀数量/半径/尺寸/种子变化时自动重撒（先于草簇，提供贴边锚点）
         buildGrass();   // 草密度/高度/土壤半径/点缀锚点变化时自动重建
+        buildForest();  // 周边林地开启或参数变化时按需构建
+        if (forestEnabled_ != lastForestEnabled_) {
+            lastForestEnabled_ = forestEnabled_;
+            if (forestEnabled_ && autumnWeight() > 0.12f && !forest_.empty()) {
+                falling_.addForestPileBurst(forest_, 32, windSpeed_, kWindDir, terrainRelief_);
+            } else if (!forestEnabled_) {
+                falling_.trimSettledOutside(6.8f);
+            }
+        }
         if (resetView) resetComparisonView();
 
         if (presentation_.visible) presentation_.draw(camera_);
         presentation_.update(dt, camera_, season_);
         handleInput(dt);
         if (params_.sakura) {
-            const float phase = season_.phase();
-            const float spring = 1.0f - glm::smoothstep(0.15f, 0.72f, std::min(phase, 4.0f-phase));
-            sakura_.update(dt, spring, windSpeed_, kWindDir);
+            sakura_.update(dt, season_.phase(), windSpeed_, kWindDir, terrainRelief_);
         }
-        const bool shedLeaves = !params_.sakura || (season_.phase() >= 1 && season_.phase() < 3);
+        const float phaseNow = season_.phase();
+        const bool shedLeaves = !params_.sakura || (phaseNow >= 0.75f && phaseNow < 2.98f);
         const float winterW = winterWeight();
         const float snowCov = glm::smoothstep(0.12f, 0.80f, winterW);
+        const bool clearSpring = (phaseNow < 0.45f || phaseNow > 3.75f);
+        SeasonLook curLook = blendLook(seasonLook(season_.indexA()), seasonLook(season_.indexB()), season_.blend());
+        if (params_.sakura) {
+            if (phaseNow < 1.0f) curLook.leafDensity *= glm::smoothstep(0.26f, 0.92f, phaseNow);
+            else if (phaseNow > 2.40f) curLook.leafDensity *= (1.0f - glm::smoothstep(2.45f, 2.95f, phaseNow));
+        }
         falling_.update(dt, windTime_, shedLeaves ? windSpeed_ : 0.0f, kWindDir,
-                        terrainRelief_, shedLeaves ? autumnWeight() : 0.0f, snowCov);
+                        terrainRelief_, shedLeaves ? autumnWeight() : 0.0f, snowCov,
+                        shedLeaves ? curLook.leafDensity : 0.0f, clearSpring,
+                        forestEnabled_ ? &forest_ : nullptr);
 
         // 降雪：强度跟随"冬季权重"，其它季节自动为 0
         snowIntensity_ = winterWeight();
@@ -277,7 +305,7 @@ bool WindowsApp::captureSakura(const std::string& directory) {
     windSpeed_ = 2.5f;
     for (int frame = 1; frame <= 1200; ++frame) {
         windTime_ = frame / 60.0f;
-        sakura_.update(1.0f/60, 1.0f, windSpeed_, kWindDir);
+        sakura_.update(1.0f / 60.0f, 0.0f, windSpeed_, kWindDir, terrainRelief_);
         if (frame != 60 && frame != 240 && frame != 1200) continue;
         render();
         int w, h;
@@ -329,14 +357,15 @@ bool WindowsApp::captureReview(const std::string& directory) {
     auto captureFrame = [&](const std::string& name) {
         for(int frame=0;frame<3;++frame) {
             glfwPollEvents(); ui_.beginFrame();
-            bool view=false,screenshot=false,clearPile=false;
+            bool view=false,screenshot=false,addPile=false,clearPile=false;
             ui_.draw(params_,season_,shadows_,showLeaves_,view,screenshot,
                      tree_.branchCount(),tree_.leafCount(),fps_,
-                     windSpeed_,falling_.count(),falling_.settledCount(),clearPile,
+                     windSpeed_,falling_.count(),falling_.settledCount(),addPile,clearPile,
                      soilRadius_,soilFeather_,
                      grassDensity_,grassHeight_,terrainRelief_,
                      decorParams_,decorEnabled_,
-                     decor_.rockCount(),decor_.shrubCount(),decor_.flowerCount());
+                     decor_.rockCount(),decor_.shrubCount(),decor_.flowerCount(),
+                     forestParams_,forestEnabled_,forest_.treeCount());
             fallSimTime_ += 0.34f;              // 落叶固定推进（与风时间一致，可复现）
             falling_.update(0.34f, fallSimTime_, windSpeed_, kWindDir, terrainRelief_);
             render(); ui_.endFrame();
@@ -885,15 +914,10 @@ bool WindowsApp::captureLeafPile(const std::string& directory) {
     // ① 精确默认启动视角（未修改任何启动预设，直接展示启动首帧：暖金秋日 + 初落散叶约 195 片）
     if (!grab("default-startup.png", falling_.settledCount())) return false;
 
-    // ② 秋季实体落叶堆积：从首帧初落状态继续推进，观察落叶持续累加形成厚实落叶层
+    // ② 秋季实体落叶堆积：从首帧初落状态继续推进，观察 3D 蓬松落叶堆层叠增厚
     if (!grab("autumn-pile-early.png", falling_.settledCount())) return false;
 
-    float simT = windTime_;
-    for (int i = 0; i < 1600; ++i) {  // 再推进 ~80 秒：累积约 1900+ 片实体堆叠落叶
-        simT += 0.05f;
-        windTime_ = simT;
-        falling_.update(0.05f, simT, windSpeed_, kWindDir, terrainRelief_, 1.0f, 0.0f);
-    }
+    falling_.addPileBurst(1600, windSpeed_, kWindDir, terrainRelief_);
     if (!grab("autumn-pile-thick.png", falling_.settledCount())) return false;
 
     // ③ 树根近景特写：展示实体落叶沿地形坡面层叠堆积与接收树影
@@ -990,6 +1014,105 @@ bool WindowsApp::captureRain(const std::string& directory) {
     return true;
 }
 
+bool WindowsApp::captureForest(const std::string& directory) {
+    namespace fs = std::filesystem;
+    const fs::path folder(directory);
+    if (fs::exists(folder) && !fs::is_empty(folder)) {
+        std::fprintf(stderr, "[Capture] choose an empty output directory\n");
+        return false;
+    }
+    fs::create_directories(folder);
+
+    int w = 0, h = 0;
+    glfwGetFramebufferSize(window_, &w, &h);
+    forestEnabled_ = true;
+    forestParams_  = ForestParams{};
+    forestParams_.terrainRelief = terrainRelief_;
+    buildForest();
+
+    presentation_.dayNight.autoCycle = false;
+    presentation_.fog.rain = false;
+    rainEffective_ = 0.0f;
+    wetness_       = 0.0f;
+    windSpeed_     = 1.8f;
+
+    std::ofstream record(folder / "capture.json");
+    record << "{\n  \"forest_trees\": " << forest_.treeCount()
+           << ",\n  \"forest_branches\": " << forest_.totalBranchCount()
+           << ",\n  \"forest_leaves\": " << forest_.totalLeafCount()
+           << ",\n  \"images\": [\n";
+    bool first = true;
+
+    struct ForestShot {
+        const char* file;
+        float seasonPhase;
+        float hour;
+        bool  fogOn;
+        bool  godRaysOn;
+        float yaw, pitch, distScale;
+        glm::vec3 target;
+    };
+    const glm::vec3 c = tree_.center();
+    const float r = tree_.radius();
+    const ForestShot shots[] = {
+        {"forest-autumn-wide.png",      2.0f, 15.80f, true,  true,  32.0f,  9.5f, 3.05f, c},
+        {"forest-summer-panorama.png",  1.0f, 11.20f, true,  false, 52.0f, 16.0f, 4.40f, glm::vec3(0.0f, 2.2f, 0.0f)},
+        {"forest-sunset-godrays.png",   2.0f, 17.55f, true,  true, -125.0f,  5.5f, 3.35f, glm::vec3(0.0f, 2.5f, 0.0f)},
+        {"forest-winter-snow.png",      3.0f, 14.20f, true,  false, 38.0f, 12.5f, 3.65f, c},
+    };
+
+    for (const ForestShot& s : shots) {
+        season_.setPhase(s.seasonPhase);
+        presentation_.dayNight.timeOfDay = s.hour;
+        presentation_.fog.enabled        = s.fogOn;
+        presentation_.fog.godRays        = s.godRaysOn;
+        camera_.target   = s.target;
+        camera_.distance = r * s.distScale;
+        camera_.yawDeg   = s.yaw;
+        camera_.pitchDeg = s.pitch;
+        snowIntensity_   = winterWeight();
+        if (s.seasonPhase < 1.5f || s.seasonPhase >= 2.8f) {
+            falling_.reset(4242u);
+        } else {
+            falling_.reset(4242u);
+            falling_.addPileBurst(195, windSpeed_, kWindDir, terrainRelief_, &forest_);
+            falling_.addForestPileBurst(forest_, 40, windSpeed_, kWindDir, terrainRelief_);
+            for (int i = 0; i < 60; ++i) {
+                windTime_ = 2.0f + (float)i * 0.05f;
+                falling_.update(0.05f, windTime_, windSpeed_, kWindDir, terrainRelief_, 1.0f, 0.0f, 1.0f, false, &forest_);
+            }
+        }
+        if (snowIntensity_ > 0.01f) {
+            for (int i = 0; i < 12; ++i)
+                snow_.update(0.08f, snowIntensity_, windSpeed_, kWindDir, camera_.target);
+        }
+
+        for (int i = 0; i < 6; ++i) { glfwPollEvents(); render(); }
+        glFinish();
+        constexpr int kFrames = 20;
+        std::vector<double> ms;
+        ms.reserve(kFrames);
+        for (int i = 0; i < kFrames; ++i) {
+            const double t0 = glfwGetTime();
+            glfwPollEvents();
+            render();
+            glFinish();
+            ms.push_back((glfwGetTime() - t0) * 1000.0);
+        }
+        std::sort(ms.begin(), ms.end());
+        const double med = ms[kFrames / 2];
+
+        if (!saveFramebufferPng((folder / s.file).string(), w, h)) return false;
+        if (!first) record << ",\n";
+        first = false;
+        record << "    {\"file\": \"" << s.file << "\", \"season\": " << s.seasonPhase
+               << ", \"ms\": " << med << ", \"fps\": " << (1000.0 / std::max(med, 1e-6)) << "}";
+        glfwSwapBuffers(window_);
+    }
+    record << "\n  ]\n}\n";
+    return true;
+}
+
 void WindowsApp::handleInput(float) {
     if (ui_.wantsMouse()) { dragging_ = false; return; }
 
@@ -1072,6 +1195,16 @@ void WindowsApp::shadowPass(const glm::mat4& lightMat, const SeasonLook& look, i
     depthShader_.set("uTreeHeight", tree_.height());
 
     tree_.drawTrunk();
+    if (forestEnabled_ && !forest_.empty()) {
+        for (const auto& inst : forest_.instances()) {
+            if (glm::length(glm::vec2(inst.pos.x, inst.pos.z)) > 24.0f) continue;
+            depthShader_.set("uModel", inst.model);
+            depthShader_.set("uTreeHeight", inst.height);
+            forest_.prototype(inst.proto).drawTrunk();
+        }
+        depthShader_.set("uModel", glm::mat4(1.0f));
+        depthShader_.set("uTreeHeight", tree_.height());
+    }
 
     // 环境点缀：石头和灌木均用实际网格投影
     // 画进 shadow map 之后，石头和灌木才会在地面和彼此身上留下影子
@@ -1093,6 +1226,7 @@ void WindowsApp::shadowPass(const glm::mat4& lightMat, const SeasonLook& look, i
 
     glDisable(GL_CULL_FACE);
     depthLeafShader_.use();
+    depthLeafShader_.set("uModel", glm::mat4(1.0f));
     depthLeafShader_.set("uLightSpace", lightMat);
     depthLeafShader_.set("uWindDir", kWindDir);
     depthLeafShader_.set("uWindSpeed", windSpeed_);
@@ -1105,6 +1239,16 @@ void WindowsApp::shadowPass(const glm::mat4& lightMat, const SeasonLook& look, i
     leafTex_[indexA].bind(0);
     if (showLeaves_) {
         tree_.drawLeaves();
+        if (forestEnabled_ && !forest_.empty()) {
+            for (const auto& inst : forest_.instances()) {
+                if (glm::length(glm::vec2(inst.pos.x, inst.pos.z)) > 24.0f) continue;
+                depthLeafShader_.set("uModel", inst.model);
+                depthLeafShader_.set("uTreeHeight", inst.height);
+                depthLeafShader_.set("uCrownRadius", inst.crownRadiusXZ);
+                forest_.prototype(inst.proto).drawLeaves();
+            }
+            depthLeafShader_.set("uModel", glm::mat4(1.0f));
+        }
         if (params_.sakura)
             sakura_.draw(sakuraShader_, lightMat, windTime_, windSpeed_, kWindDir, tree_.height(), true);
     }
@@ -1151,9 +1295,34 @@ void WindowsApp::buildDecor() {
     decor_.build(p);
 }
 
-// 环境点缀绘制：石头（不随风）+ 灌木/野花（顶点风摆），复用场景光照、阴影、雾与色彩分级
+void WindowsApp::buildForest() {
+    if (!forestEnabled_) return;
+    forestParams_.terrainRelief = terrainRelief_;
+    const ForestParams& p = forestParams_;
+    if (p.count == lastForestCount_ && p.innerRadius == lastForestInner_ &&
+        p.outerRadius == lastForestOuter_ && p.minScale == lastForestMinScale_ &&
+        p.maxScale == lastForestMaxScale_ && p.seed == lastForestSeed_ &&
+        p.terrainRelief == lastForestRelief_) return;
+
+    lastForestCount_    = p.count;
+    lastForestInner_    = p.innerRadius;
+    lastForestOuter_    = p.outerRadius;
+    lastForestMinScale_ = p.minScale;
+    lastForestMaxScale_ = p.maxScale;
+    lastForestSeed_     = p.seed;
+    lastForestRelief_   = p.terrainRelief;
+    forest_.build(p);
+    falling_.trimSettledOutside(6.8f);
+    if (autumnWeight() > 0.12f && !forest_.empty()) {
+        falling_.addForestPileBurst(forest_, 32, windSpeed_, kWindDir, terrainRelief_);
+    }
+}
+
+// 环境点缀与林地树荫的接地软阴影：紧贴地形画乘性暗化贴片
 void WindowsApp::drawDecorShadows(const glm::mat4& vp, float snowCover) {
-    if (!decorEnabled_ || decor_.empty()) return;
+    const bool drawDecorS  = decorEnabled_ && !decor_.empty();
+    const bool drawForestS = forestEnabled_ && !forest_.empty();
+    if (!drawDecorS && !drawForestS) return;
 
     // 乘性混合：地面颜色 ×= 暗化系数 → 阴影只压暗、不改变草地纹理
     glEnable(GL_BLEND);
@@ -1165,7 +1334,8 @@ void WindowsApp::drawDecorShadows(const glm::mat4& vp, float snowCover) {
     decorShadowShader_.set("uViewProj", vp);
     decorShadowShader_.set("uSnow", snowCover);
     decorShadowShader_.set("uStrength", 0.45f);
-    decor_.drawShadows();                 // 石头 + 灌木的贴片已在 Decor 里烘成一张网格
+    if (drawDecorS)  decor_.drawShadows();
+    if (drawForestS) forest_.drawShadows();
 
     glDepthMask(GL_TRUE);
     glDisable(GL_BLEND);
@@ -1224,9 +1394,20 @@ void WindowsApp::render() {
     const float blend = season_.blend();
     SeasonLook look = blendLook(seasonLook(iA), seasonLook(iB), blend);
     if (params_.sakura) {
-        float phase = season_.phase();
-        if (phase < 1.0f) look.leafDensity *= glm::smoothstep(0.12f, 0.8f, phase);
-        if (phase >= 3.0f) look.leafDensity = 0;
+        const float phase = season_.phase();
+        if (phase < 1.0f) {
+            // 先花后叶：初春盛花期(0~0.26)先绽满树樱花，晚春(0.26~0.92)随落花渐次萌发嫩绿新叶
+            look.leafDensity *= glm::smoothstep(0.26f, 0.92f, phase);
+            const float youngLeaf = 1.0f - glm::smoothstep(0.35f, 0.95f, phase);
+            look.leafTint = glm::mix(look.leafTint, glm::vec3(0.82f, 1.08f, 0.62f), youngLeaf * 0.55f);
+        } else if (phase > 1.55f && phase < 3.0f) {
+            // 樱红叶（Sakura Momiji）：秋季染出更偏暖绯红橙调，并在入冬前(2.45~2.95)平滑落尽
+            const float momiji = glm::smoothstep(1.65f, 2.20f, phase) * (1.0f - glm::smoothstep(2.65f, 2.98f, phase));
+            look.leafTint *= glm::mix(glm::vec3(1.0f), glm::vec3(1.16f, 0.78f, 0.68f), momiji);
+            look.leafDensity *= (1.0f - glm::smoothstep(2.45f, 2.95f, phase));
+        } else if (phase >= 3.0f) {
+            look.leafDensity = 0.0f;
+        }
     }
 
     // 冬季权重：0=非冬季，1=纯冬季（用于积雪与降雪强度）
@@ -1350,11 +1531,26 @@ void WindowsApp::render() {
     meshShader_.set("uNormalMapB", 4);
     meshShader_.set("uWindEnabled", 1.0f);   // 树干/树枝受风
     tree_.drawTrunk();
+    if (forestEnabled_ && !forest_.empty()) {
+        for (const auto& inst : forest_.instances()) {
+            meshShader_.set("uModel", inst.model);
+            meshShader_.set("uTreeHeight", inst.height);
+            meshShader_.set("uTreePos", inst.pos);
+            meshShader_.set("uRootRadius", inst.rootRadius);
+            meshShader_.set("uBaseColor", look.barkTint * inst.barkTintMul);
+            forest_.prototype(inst.proto).drawTrunk();
+        }
+        meshShader_.set("uModel", glm::mat4(1.0f));
+        meshShader_.set("uTreePos", glm::vec3(0.0f));
+        meshShader_.set("uRootRadius", rootRadius);
+        meshShader_.set("uBaseColor", look.barkTint);
+    }
 
     // 叶子
     if (showLeaves_) {
         leafShader_.use();
         applyLighting(leafShader_, look, dn, lightMat);
+        leafShader_.set("uModel", glm::mat4(1.0f));
         leafShader_.set("uViewProj", vp);
         leafShader_.set("uBaseColor", look.leafTint);
         leafShader_.set("uTexA", 0);
@@ -1381,19 +1577,36 @@ void WindowsApp::render() {
         glDisable(GL_CULL_FACE);
         glEnable(GL_SAMPLE_ALPHA_TO_COVERAGE);
         tree_.drawLeaves();
+        if (forestEnabled_ && !forest_.empty()) {
+            for (const auto& inst : forest_.instances()) {
+                leafShader_.set("uModel", inst.model);
+                leafShader_.set("uBaseColor", look.leafTint * inst.leafTintMul);
+                leafShader_.set("uTreeHeight", inst.height);
+                leafShader_.set("uCrownRadius", inst.crownRadiusXZ);
+                leafShader_.set("uCrownCenter", inst.crownCenter);
+                leafShader_.set("uCrownSphereRadius", inst.crownRadius);
+                forest_.prototype(inst.proto).drawLeaves();
+            }
+            leafShader_.set("uModel", glm::mat4(1.0f));
+            leafShader_.set("uBaseColor", look.leafTint);
+            leafShader_.set("uTreeHeight", tree_.height());
+            leafShader_.set("uCrownRadius", tree_.crownRadiusXZ());
+            leafShader_.set("uCrownCenter", tree_.crownCenter());
+            leafShader_.set("uCrownSphereRadius", tree_.crownRadius());
+        }
 
         // 落叶：uFalling=1 为空中飘落 billboard，uFalling=2 为秋季落地实体堆积层
         leafShader_.set("uLeafDensity", 1.0f);
-        if (!params_.sakura || (season_.phase() >= 1 && season_.phase() < 3)) {
+        if (!params_.sakura || (season_.phase() >= 0.75f && season_.phase() < 2.98f)) {
             leafShader_.set("uFalling", 1.0f);
             falling_.draw();
             if (falling_.settledCount() > 0) {
-                // 落地积叶比空中树冠更沉稳偏赭褐，且不走空中薄叶 1.7x 环境光增亮，与地面落叶毯自然融合
+                // 3D 卷曲堆积落叶：保留鲜明暖金/橙红层次（底层靠法线长度自动压暗，顶层迎光立体感十足）
                 leafShader_.set("uFalling", 2.0f);
-                leafShader_.set("uBaseColor", look.leafTint * glm::vec3(0.76f, 0.58f, 0.42f));
-                leafShader_.set("uSkyAmbient", dn.skyAmbient * 0.95f);
-                leafShader_.set("uGroundAmbient", dn.groundAmbient * 0.95f);
-                leafShader_.set("uColorJitter", 0.55f);
+                leafShader_.set("uBaseColor", look.leafTint * glm::vec3(0.92f, 0.74f, 0.54f));
+                leafShader_.set("uSkyAmbient", dn.skyAmbient * 1.15f);
+                leafShader_.set("uGroundAmbient", dn.groundAmbient * 0.90f);
+                leafShader_.set("uColorJitter", 0.58f);
                 falling_.drawSettled();
                 leafShader_.set("uBaseColor", look.leafTint);
                 leafShader_.set("uSkyAmbient", dn.skyAmbient * 1.7f);

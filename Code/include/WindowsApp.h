@@ -5,6 +5,7 @@
 #include "DebugUI.h"
 #include "Decor.h"
 #include "FallingLeaves.h"
+#include "Forest.h"
 #include "Grass.h"
 #include "Ground.h"
 #include "LSystem.h"
@@ -39,6 +40,7 @@ public:
     bool captureGodRays(const std::string& directory);  // 穿过树冠的体积光束（丁达尔光柱）验收截图
     bool captureLeafPile(const std::string& directory); // 默认启动美感 + 秋季实体落叶堆积验收截图
     bool captureRain(const std::string& directory);     // 降雨（雨丝/水花/水洼/湿润反光）验收截图
+    bool captureForest(const std::string& directory);   // 周边程序化森林验收截图
     void run();
     void setWindSpeed(float speed) { windSpeed_ = speed; }   // --wind 命令行（capture 模式）用
     void setDecorEnabled(bool on) { decorEnabled_ = on; }    // --no-decor：A/B 对比用
@@ -118,6 +120,19 @@ private:
     float       lastDecorRelief_ = -1.0f;
     unsigned    lastDecorSeed_ = 0;              // 重建去重
 
+    // ---- 周边程序化森林：多形态/多高度/多尺度 L-system 树群 ----
+    Forest       forest_;
+    ForestParams forestParams_;
+    bool         forestEnabled_      = false;    // 默认关闭以精确保留首帧单树构图，UI 一键开启
+    bool         lastForestEnabled_  = false;
+    int          lastForestCount_    = -1;
+    float        lastForestInner_    = -1.0f;
+    float        lastForestOuter_    = -1.0f;
+    float        lastForestMinScale_ = -1.0f;
+    float        lastForestMaxScale_ = -1.0f;
+    unsigned     lastForestSeed_     = 0u;
+    float        lastForestRelief_   = -1.0f;
+
     Sakura sakura_;
     Shader sakuraShader_;
     Shader    snowShader_;         // 降雪粒子（冬季）
@@ -133,6 +148,7 @@ private:
     float     autumnWeight() const;
     void      buildGrass();   // (re)生成土壤圈草：密度/高度/半径/树种子变化时重建
     void      buildDecor();   // (re)撒环境点缀：数量/半径/尺寸/种子/土壤半径变化时重建
+    void      buildForest();  // (re)生成外围多树种森林：仅开启且参数变化时重建
     void      drawDecor(const glm::mat4& vp, const glm::mat4& lightMat, const SeasonLook& look,
                         const DayNightState& dn, int indexA, int indexB, float blend,
                         float snowCover, float dryness, float winter);

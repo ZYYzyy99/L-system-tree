@@ -221,8 +221,8 @@ void main() {
             float soil = 1.0-smoothstep(1.3,5.7,edge);
             albedo = mix(albedo, uDirtColor*(0.48+0.85*speckle),soil);
         } else if (uUseNormalMap != 0) {
-            float contact = smoothstep(0.0,0.85*uRootRadius,vWorldPos.y);
-            albedo *= mix(vec3(0.42,0.36,0.31),vec3(1.0),contact);
+            float contact = smoothstep(0.0, 0.85 * uRootRadius, vWorldPos.y - uTreePos.y);
+            albedo *= mix(vec3(0.42, 0.36, 0.31), vec3(1.0), contact);
         }
     }
 

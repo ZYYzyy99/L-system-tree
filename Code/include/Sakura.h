@@ -8,7 +8,9 @@ class Sakura {
 public:
     void init();
     void rebuild(const std::vector<LeafSite>& sites, unsigned seed);
-    void update(float dt, float spring, float speed, const glm::vec3& wind);
+    void resnapTerrain(float terrainRelief);
+    void update(float dt, float seasonPhase, float speed, const glm::vec3& wind,
+                float terrainRelief = 1.0f);
     void draw(const Shader& shader, const glm::mat4& vp, float time, float speed,
               const glm::vec3& wind, float height, bool shadow) const;
     int airborne() const { return static_cast<int>(flying_.size()); }
@@ -24,6 +26,6 @@ private:
     std::vector<float> carpet_, instances_;
     std::mt19937 rng_;
     float random() { return std::generate_canonical<float, 24>(rng_); }
-    float age_ = 0, bloom_ = 0, quota_ = 0;
+    float age_ = 0.0f, bloom_ = 0.0f, flowerDensity_ = 0.0f, petalScale_ = 1.0f, quota_ = 0.0f;
     size_t replace_ = 0;
 };

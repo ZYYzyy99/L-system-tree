@@ -144,58 +144,83 @@ TreeGeometry buildBranchGeometry(const std::vector<Segment>& branches,float root
         if(sameAxis) startAxis=endAxis[parent];
         else if(parent>=0) startAxis=glm::normalize(direction[i]*0.75f+direction[parent]*0.25f);
         const glm::vec3 finishAxis=next>=0 ? glm::normalize(direction[i]+direction[next]) : direction[i];
-        const float startSlope=sameAxis ? (slope[parent]+slope[i])*0.5f : slope[i];
-        const float finishSlope=next>=0 ? (slope[i]+slope[next])*0.5f : slope[i];
-        glm::vec3 ref=projectedRef(sameAxis ? endRef[parent] : s.ref,startAxis);
+        const bool isTip = children[i].empty();
+        // 末端细枝向梢端自然收尖（保留极小非退化半径），彻底消除齐平的圆截面断口
+        const float tipEndRadius = isTip ? std::min(s.r1 * 0.26f, std::max(0.0022f, s.r0 * 0.16f)) : s.r1;
+        const float effSlope     = (tipEndRadius - s.r0) / length[i];
+        const float finishSlope  = next >= 0 ? (slope[i] + slope[next]) * 0.5f : effSlope;
+        const float startSlope   = sameAxis ? (slope[parent] + effSlope) * 0.5f : effSlope;
+        glm::vec3 ref = projectedRef(sameAxis ? endRef[parent] : s.ref, startAxis);
         // 更多侧面数：越靠近主干段数越多，圆柱表面越平滑（原 20/12/10/8 -> 24/16/12/10）
-        const int sides=s.depth==0 ? 24 : (s.depth==1 ? 16 : (s.depth==2 ? 12 : 10));
+        const int sides = s.depth == 0 ? 24 : (s.depth == 1 ? 16 : (s.depth == 2 ? 12 : 10));
         // 分段数随弯曲角度自适应：弯得越狠切得越细，Hermite 曲线越圆润
-        const float bend=std::acos(std::clamp(glm::dot(startAxis,finishAxis),-1.0f,1.0f));
-        const int spans=std::clamp(static_cast<int>(std::ceil((length[i]>0.60f ? 5.0f : 3.0f)*(1.0f+bend*2.0f))),3,10);
+        const float bend = std::acos(std::clamp(glm::dot(startAxis, finishAxis), -1.0f, 1.0f));
+        const int spans = std::clamp(static_cast<int>(std::ceil((length[i] > 0.60f ? 5.0f : 3.0f) * (1.0f + bend * 2.0f))), 3, 10);
         // 表皮起伏幅度：沿主链长度缓慢变化（每枝略不同），打破"水管"的规整感
-        const float wobbleAmp=(0.55f+0.45f*std::sin(chainAlong[i]*2.7f))*0.035f;
-        const uint32_t base=static_cast<uint32_t>(mesh.vertices.size());
-        for(int ring=0;ring<=spans;++ring) {
-            const float t=static_cast<float>(ring)/spans,t2=t*t,t3=t2*t;
-            const glm::vec3 m0=startAxis*length[i],m1=finishAxis*length[i];
-            const glm::vec3 center=(2*t3-3*t2+1)*s.a+(t3-2*t2+t)*m0+(-2*t3+3*t2)*s.b+(t3-t2)*m1;
-            const glm::vec3 derivative=(6*t2-6*t)*s.a+(3*t2-4*t+1)*m0+(-6*t2+6*t)*s.b+(3*t2-2*t)*m1;
-            const glm::vec3 axis=glm::normalize(derivative);
-            ref=projectedRef(ref,axis);
-            const glm::vec3 bin=glm::normalize(glm::cross(axis,ref));
-            const float flare=parent<0 ? s.r0*rootFlare : 0.0f;
-            float radius=s.r0*(1-t)+s.r1*t+flare*(1-t)*(1-t)*(1-t);
-            // 表皮微起伏：沿主链长度连续的两个正弦叠加，接头处相位连续不裂开
-            const float pos=chainAlong[i]+t*length[i];
-            radius*=1.0f+wobbleAmp*(std::sin(pos*31.7f)+0.5f*std::sin(pos*67.3f));
-            const float normalSlope=(ring==0 ? startSlope : (ring==spans ? finishSlope : slope[i]))-
-                                    3*flare*(1-t)*(1-t)/glm::length(derivative);
-            for(int j=0;j<=sides;++j) {
-                const float u=static_cast<float>(j)/sides;
-                const glm::vec3 radial=std::cos(2*pi*u)*ref+std::sin(2*pi*u)*bin;
-                mesh.vertices.push_back({center+radial*radius,glm::normalize(radial-axis*normalSlope),{u,s.v0*(1-t)+s.v1*t}});
+        const float wobbleAmp = (0.55f + 0.45f * std::sin(chainAlong[i] * 2.7f)) * 0.035f;
+        const uint32_t base = static_cast<uint32_t>(mesh.vertices.size());
+        float lastTipRadius = tipEndRadius;
+        for (int ring = 0; ring <= spans; ++ring) {
+            const float t = static_cast<float>(ring) / spans, t2 = t * t, t3 = t2 * t;
+            const glm::vec3 m0 = startAxis * length[i], m1 = finishAxis * length[i];
+            const glm::vec3 center = (2 * t3 - 3 * t2 + 1) * s.a + (t3 - 2 * t2 + t) * m0 + (-2 * t3 + 3 * t2) * s.b + (t3 - t2) * m1;
+            const glm::vec3 derivative = (6 * t2 - 6 * t) * s.a + (3 * t2 - 4 * t + 1) * m0 + (-6 * t2 + 6 * t) * s.b + (3 * t2 - 2 * t) * m1;
+            const glm::vec3 axis = glm::normalize(derivative);
+            ref = projectedRef(ref, axis);
+            const glm::vec3 bin = glm::normalize(glm::cross(axis, ref));
+            const float flare = parent < 0 ? s.r0 * rootFlare : 0.0f;
+            float radius = isTip
+                ? (s.r0 + (tipEndRadius - s.r0) * (0.45f * t + 0.55f * t2))
+                : (s.r0 * (1 - t) + s.r1 * t + flare * (1 - t) * (1 - t) * (1 - t));
+            // 表皮微起伏：沿主链长度连续的两个正弦叠加，接头处相位连续不裂开；枝梢末端减弱以保证尖端顺滑
+            const float pos = chainAlong[i] + t * length[i];
+            const float tipSmooth = isTip ? (1.0f - 0.85f * t) : 1.0f;
+            radius *= 1.0f + wobbleAmp * tipSmooth * (std::sin(pos * 31.7f) + 0.5f * std::sin(pos * 67.3f));
+            if (ring == spans) lastTipRadius = radius;
+            const float segSlope = isTip
+                ? ((tipEndRadius - s.r0) * (0.45f + 1.10f * t) / length[i])
+                : (ring == 0 ? startSlope : (ring == spans ? finishSlope : slope[i]));
+            const float normalSlope = segSlope - 3 * flare * (1 - t) * (1 - t) / glm::length(derivative);
+            for (int j = 0; j <= sides; ++j) {
+                const float u = static_cast<float>(j) / sides;
+                const glm::vec3 radial = std::cos(2 * pi * u) * ref + std::sin(2 * pi * u) * bin;
+                mesh.vertices.push_back({center + radial * radius, glm::normalize(radial - axis * normalSlope), {u, s.v0 * (1 - t) + s.v1 * t}});
             }
-            if(ring==spans) { endRef[i]=ref; endAxis[i]=axis; }
+            if (ring == spans) { endRef[i] = ref; endAxis[i] = axis; }
         }
-        for(int ring=0;ring<spans;++ring) for(int j=0;j<sides;++j) {
-            const uint32_t a=base+ring*(sides+1)+j,b=a+sides+1;
-            mesh.indices.insert(mesh.indices.end(),{a,a+1,b,a+1,b+1,b});
+        for (int ring = 0; ring < spans; ++ring) for (int j = 0; j < sides; ++j) {
+            const uint32_t a = base + ring * (sides + 1) + j, b = a + sides + 1;
+            mesh.indices.insert(mesh.indices.end(), {a, a + 1, b, a + 1, b + 1, b});
         }
-        // 根部和枝梢封口；连续主轴不再逐段补球。
-        for(int end=0;end<2;++end) {
-            if((end==0 && parent>=0)||(end==1 && !children[i].empty())) continue;
-            const uint32_t centerIndex=static_cast<uint32_t>(mesh.vertices.size());
-            const glm::vec3 axis=end ? finishAxis : -startAxis;
-            mesh.vertices.push_back({end ? s.b : s.a,axis,{0.5f,0.5f}});
-            const uint32_t capStart=static_cast<uint32_t>(mesh.vertices.size());
-            for(int j=0;j<=sides;++j) {
-                Vertex v=mesh.vertices[base+(end ? spans*(sides+1) : 0)+j];
-                v.normal=axis; mesh.vertices.push_back(v);
+        // 根部平底封口；末端枝梢延伸为圆锥形自然尖芽，避免平口圆截面
+        if (parent < 0) {
+            const uint32_t centerIndex = static_cast<uint32_t>(mesh.vertices.size());
+            const glm::vec3 axis = -startAxis;
+            mesh.vertices.push_back({s.a, axis, {0.5f, 0.5f}});
+            const uint32_t capStart = static_cast<uint32_t>(mesh.vertices.size());
+            for (int j = 0; j <= sides; ++j) {
+                Vertex v = mesh.vertices[base + j];
+                v.normal = axis;
+                mesh.vertices.push_back(v);
             }
-            for(int j=0;j<sides;++j) {
-                if(end) mesh.indices.insert(mesh.indices.end(),{centerIndex,capStart+j,capStart+j+1});
-                else mesh.indices.insert(mesh.indices.end(),{centerIndex,capStart+j+1,capStart+j});
+            for (int j = 0; j < sides; ++j)
+                mesh.indices.insert(mesh.indices.end(), {centerIndex, capStart + j + 1, capStart + j});
+        }
+        if (isTip) {
+            const float coneLen = std::clamp(lastTipRadius * 4.2f, 0.014f, 0.060f);
+            const glm::vec3 apexPos = s.b + endAxis[i] * coneLen;
+            const float coneTilt = lastTipRadius / coneLen;
+            const uint32_t apexIndex = static_cast<uint32_t>(mesh.vertices.size());
+            mesh.vertices.push_back({apexPos, endAxis[i], {0.5f, s.v1 + coneLen}});
+            const uint32_t ringStart = static_cast<uint32_t>(mesh.vertices.size());
+            for (int j = 0; j <= sides; ++j) {
+                Vertex v = mesh.vertices[base + spans * (sides + 1) + j];
+                const glm::vec3 radial = glm::normalize(v.position - s.b);
+                v.normal = glm::normalize(radial + endAxis[i] * coneTilt);
+                mesh.vertices.push_back(v);
             }
+            for (int j = 0; j < sides; ++j)
+                mesh.indices.insert(mesh.indices.end(), {ringStart + j, ringStart + j + 1, apexIndex});
         }
         if(children[i].size()>1) addJoint(mesh,s.b,s.r1*1.001f,endAxis[i],endRef[i],s.v1);
     }

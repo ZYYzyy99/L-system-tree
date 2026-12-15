@@ -1,0 +1,11 @@
+{
+  "forest_trees": 30,
+  "forest_branches": 9193,
+  "forest_leaves": 152086,
+  "images": [
+    {"file": "forest-autumn-wide.png", "season": 2, "ms": 11.2368, "fps": 88.9933},
+    {"file": "forest-summer-panorama.png", "season": 1, "ms": 8.3049, "fps": 120.411},
+    {"file": "forest-sunset-godrays.png", "season": 2, "ms": 9.9088, "fps": 100.92},
+    {"file": "forest-winter-snow.png", "season": 3, "ms": 5.7407, "fps": 174.195}
+  ]
+}

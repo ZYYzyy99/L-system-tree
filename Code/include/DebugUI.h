@@ -1,5 +1,6 @@
 #pragma once
 #include "Decor.h"
+#include "Forest.h"
 #include "LSystem.h"
 #include "Season.h"
 #include <string>
@@ -19,11 +20,12 @@ public:
     bool draw(LSystemParams& params, SeasonCycle& season, bool& shadows,
               bool& showLeaves, bool& resetView, bool& screenshot,
               int branchCount, int leafCount, float fps, float& windSpeed,
-              int fallingCount, int settledCount, bool& clearLeafPile,
+              int fallingCount, int settledCount, bool& addLeafPile, bool& clearLeafPile,
               float& soilRadius, float& soilFeather,
               float& grassDensity, float& grassHeight, float& terrainRelief,
               DecorParams& decor, bool& decorEnabled,
-              int decorRocks, int decorShrubs, int decorFlowers);
+              int decorRocks, int decorShrubs, int decorFlowers,
+              ForestParams& forest, bool& forestEnabled, int forestTrees);
     void endFrame();
 
     bool wantsMouse() const;

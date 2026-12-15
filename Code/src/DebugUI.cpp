@@ -48,11 +48,12 @@ bool DebugUI::wantsMouse() const { return ImGui::GetIO().WantCaptureMouse; }
 bool DebugUI::draw(LSystemParams& p, SeasonCycle& season, bool& shadows,
                    bool& showLeaves, bool& resetView, bool& screenshot,
                    int branches, int leaves, float fps, float& windSpeed,
-                   int fallingCount, int settledCount, bool& clearLeafPile,
+                   int fallingCount, int settledCount, bool& addLeafPile, bool& clearLeafPile,
                    float& soilRadius, float& soilFeather,
                    float& grassDensity, float& grassHeight, float& terrainRelief,
                    DecorParams& decor, bool& decorEnabled,
-                   int decorRocks, int decorShrubs, int decorFlowers) {
+                   int decorRocks, int decorShrubs, int decorFlowers,
+                   ForestParams& forest, bool& forestEnabled, int forestTrees) {
     bool dirty = false;
 
     ImGui::SetNextWindowPos(ImVec2(12, 12), ImGuiCond_FirstUseEver);
@@ -177,6 +178,26 @@ bool DebugUI::draw(LSystemParams& p, SeasonCycle& season, bool& shadows,
             decor.seed = rng();
         }
         ImGui::SetItemTooltip("Generate a different random arrangement (same tree, same settings).");
+
+        ImGui::Separator();
+        ImGui::Checkbox("Surrounding forest", &forestEnabled);
+        ImGui::SetItemTooltip("Generate varied L-system trees across the surrounding rolling hills.");
+        ImGui::BeginDisabled(!forestEnabled);
+        ImGui::TextDisabled("forest: %d varied trees (5 L-system forms)", forestTrees);
+        ImGui::PushItemWidth(180.0f);
+        ImGui::SliderInt("Forest trees", &forest.count, 0, 60);
+        ImGui::SliderFloat("Clearing radius", &forest.innerRadius, 6.0f, 18.0f, "%.1f m");
+        ImGui::SliderFloat("Forest radius", &forest.outerRadius, 18.0f, 45.0f, "%.0f m");
+        ImGui::SliderFloat("Min tree scale", &forest.minScale, 0.45f, 1.0f, "%.2fx");
+        ImGui::SliderFloat("Max tree scale", &forest.maxScale, 0.90f, 1.6f, "%.2fx");
+        if (forest.outerRadius < forest.innerRadius + 4.0f) forest.outerRadius = forest.innerRadius + 4.0f;
+        if (forest.maxScale < forest.minScale + 0.05f) forest.maxScale = forest.minScale + 0.05f;
+        ImGui::PopItemWidth();
+        if (ImGui::Button("Regenerate forest")) {
+            static std::mt19937 rng{std::random_device{}()};
+            forest.seed = rng();
+        }
+        ImGui::EndDisabled();
     }
 
     if (ImGui::CollapsingHeader("Seasons")) {
@@ -193,7 +214,10 @@ bool DebugUI::draw(LSystemParams& p, SeasonCycle& season, bool& shadows,
         if (ImGui::Button("Autumn")) season.setPhase(2.0f);
         ImGui::SameLine();
         if (ImGui::Button("Winter")) season.setPhase(3.0f);
+        ImGui::TextDisabled("3D fallen leaf pile: %d leaves", settledCount);
+        if (ImGui::Button("Add leaf pile (+350)")) addLeafPile = true;
         if (settledCount > 0) {
+            ImGui::SameLine();
             if (ImGui::Button("Clear leaf pile")) clearLeafPile = true;
         }
     }

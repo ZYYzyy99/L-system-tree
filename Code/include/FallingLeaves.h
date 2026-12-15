@@ -5,6 +5,8 @@
 #include <random>
 #include <vector>
 
+class Forest;
+
 // ---------------------------------------------------------------------------
 //  FallingLeaves：随风飘落的落叶 + 秋季落地实体堆积层（CPU 物理 + GPU 实例化）
 //    - 空中落叶：重力 + 二次空气阻力 + 水平风场追赶 + 飘摆 + 翻滚（uFalling=1 billboard）
@@ -47,10 +49,19 @@ public:
     void reset(unsigned seed);
     void clearSettled();
     void resnapSettled(float terrainRelief);
+    // 立即按当前树冠与风向在树下生成一批自然层叠的 3D 堆积落叶（切树/按钮增量堆积用）
+    void addPileBurst(int count, float windSpeed, const glm::vec3& windDir, float terrainRelief,
+                      const Forest* forest = nullptr);
+    // 为周边森林每棵树生成树下 3D 落叶堆积；关闭森林时清理主树空地外缘的林地积叶
+    void addForestPileBurst(const Forest& forest, int leavesPerTree, float windSpeed,
+                            const glm::vec3& windDir, float terrainRelief);
+    void trimSettledOutside(float maxRadius);
 
-    // autumnWeight > 0.12 时自动开启秋季落叶并落地保留堆积；积雪深或回春自动清理堆积层
+    // 落叶落地后平贴/层叠堆积在地面形成 3D 落叶堆；传入 forest 时周边林木同步落叶与堆积
     void update(float dt, float simTime, float windSpeed, const glm::vec3& windDir,
-                float terrainRelief = 1.0f, float autumnWeight = 0.0f, float snowCover = 0.0f);
+                float terrainRelief = 1.0f, float autumnWeight = 0.0f, float snowCover = 0.0f,
+                float leafDensity = 1.0f, bool clearForSpring = false,
+                const Forest* forest = nullptr);
 
     void draw() const;          // 空中飘落（uFalling = 1）
     void drawSettled() const;   // 地面堆积（uFalling = 2）
@@ -59,8 +70,12 @@ public:
     int  settledCount() const { return (int)settled_.size(); }
 
 private:
-    void spawn(float dt, float simTime, float windSpeed, const glm::vec3& windDir, float autumnWeight);
-    void addSettled(const FallingLeaf& l, float terrainRelief);
+    void spawn(float dt, float simTime, float windSpeed, const glm::vec3& windDir,
+               float autumnWeight, float leafDensity, const Forest* forest);
+    void spawnLeafAt(const glm::vec3& worldPos, float baseSize, float simTime,
+                     float windSpeed, const glm::vec3& windDir);
+    void depositSettled(float x, float z, float leafSize, float threshold, float terrainRelief, float heightBoost);
+    void addSettled(const FallingLeaf& l, float terrainRelief, bool autumnCluster);
     void uploadInstances();
     void uploadSettled();
 
@@ -69,14 +84,15 @@ private:
     std::vector<float>       inst_;
     std::vector<SettledLeaf> settled_;
     std::vector<float>       settledInst_;
-    std::vector<float>       pileGrid_;     // 64x64 局部堆积厚度网格（[-14m, +14m]）
+    std::vector<float>       pileGrid_;     // 96x96 局部堆积厚度网格（[-10m, +10m]）
     size_t                   settledNext_ = 0;
     bool                     settledDirty_ = false;
 
     std::mt19937 rng_{1234u};
     std::uniform_real_distribution<float> u01_{0.0f, 1.0f};
-    float  spawnAcc_ = 0.0f;
-    int    active_   = 0;
+    float  spawnAcc_       = 0.0f;
+    float  forestSpawnAcc_ = 0.0f;
+    int    active_         = 0;
     size_t next_     = 0;
 
     GLuint vao_ = 0, vbo_ = 0, ebo_ = 0, instVbo_ = 0;

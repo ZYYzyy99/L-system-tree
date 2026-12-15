@@ -1,4 +1,5 @@
 #include "Sakura.h"
+#include "Ground.h"
 #include <algorithm>
 #include <cmath>
 
@@ -71,7 +72,8 @@ void Sakura::rebuild(const std::vector<LeafSite>& sites, unsigned seed) {
     carpet_.clear();
     instances_.clear();
     origins_.clear();
-    age_ = bloom_ = quota_ = 0;
+    age_ = bloom_ = flowerDensity_ = quota_ = 0.0f;
+    petalScale_ = 1.0f;
     replace_ = 0;
     std::vector<float> data;
     // 在枝条叶位周围长出花簇。均匀抽取整棵树上的位置，限制高迭代时的绘制量。
@@ -98,59 +100,118 @@ void Sakura::rebuild(const std::vector<LeafSite>& sites, unsigned seed) {
     flowers_.uploadInstances(data, {{3,3},{4,4},{5,3}}, static_cast<int>(origins_.size()));
 }
 
-void Sakura::update(float dt, float spring, float speed, const glm::vec3& wind) {
-    if (spring <= 0 || origins_.empty()) {
-        age_ = bloom_ = quota_ = 0;
-        flying_.clear();
+void Sakura::resnapTerrain(float terrainRelief) {
+    if (carpet_.empty()) return;
+    for (size_t i = 0; i + stride <= carpet_.size(); i += stride) {
+        const float x = carpet_[i];
+        const float z = carpet_[i + 2];
+        carpet_[i + 1] = Ground::heightAt(x, z, terrainRelief) + 0.015f + 0.012f * carpet_[i + 6];
+    }
+}
+
+void Sakura::update(float dt, float seasonPhase, float speed, const glm::vec3& wind, float terrainRelief) {
+    if (origins_.empty()) return;
+    dt = std::clamp(dt, 0.0f, 0.1f);
+    // 归一化到 [0, 4)：0=春盛花, 1=夏绿叶, 2=秋红叶, 3=冬雪枯枝
+    float phase = std::fmod(seasonPhase, 4.0f);
+    if (phase < 0.0f) phase += 4.0f;
+
+    // ① 花苞孕育与绽放：冬末(3.68~4.00)雪消结蕾盛开，初春~中春(0.00~0.38)满树繁花
+    float budOpen = 0.0f;
+    if (phase >= 3.65f) {
+        budOpen = glm::smoothstep(3.68f, 3.98f, phase);
+    } else if (phase < 0.96f) {
+        budOpen = 1.0f;
+    }
+
+    // ② 晚春樱吹雪逐步落英：花簇按随机次序逐批飘落(0.36~0.94)，而非整树同步缩小消失
+    float keepRatio = 0.0f;
+    if (phase >= 3.65f) {
+        keepRatio = glm::smoothstep(3.66f, 3.85f, phase);
+    } else if (phase < 0.96f) {
+        keepRatio = 1.0f - glm::smoothstep(0.36f, 0.94f, phase);
+    }
+
+    // ③ 地面花毯柔淡：晚春落花铺满起伏丘陵，入夏(0.88~1.26)逐渐化入草丛不突兀闪消
+    const float carpetFade = (phase >= 0.86f && phase < 3.60f)
+                           ? (1.0f - glm::smoothstep(0.88f, 1.26f, phase))
+                           : ((phase >= 3.60f) ? glm::smoothstep(3.68f, 3.90f, phase) : 1.0f);
+
+    if (budOpen <= 0.001f && carpetFade <= 0.001f && flying_.empty()) {
+        age_ = bloom_ = flowerDensity_ = quota_ = 0.0f;
+        petalScale_ = 0.0f;
         carpet_.clear();
         instances_.clear();
         return;
     }
-    dt = std::clamp(dt, 0.0f, 0.1f);
-    age_ += dt;
-    bloom_ = spring * glm::smoothstep(0.0f, 3.4f, age_);
-    quota_ += dt * (38 + 12*speed) * glm::smoothstep(0.4f, 0.95f, bloom_);
-    while (quota_ >= 1) {
-        quota_ -= 1;
-        auto pos = origins_[std::uniform_int_distribution<size_t>(0, origins_.size()-1)(rng_)];
-        float a = tau*random();
-        flying_.push_back({pos, {0,-0.46f-0.45f*random(),0}, 0.048f+0.047f*random(),
-                           a, 1.5f, 1.7f+3*random(), random(), tau*random()});
+
+    if (budOpen > 0.001f) age_ += dt;
+    // 启动/刚切到樱花春季时保留优雅的 2.4s 绽放动画；四季连续流转时由 phase 平滑驱动
+    const float initOpen = glm::smoothstep(0.0f, 2.4f, age_);
+    bloom_         = budOpen * initOpen;
+    flowerDensity_ = keepRatio;
+    petalScale_    = std::max(bloom_, carpetFade);
+
+    // 樱吹雪飘落速率：初春微飘，晚春(0.35~0.82)进入樱吹雪高潮，随风增强
+    const float hanafubuki = (phase < 0.92f)
+                           ? (1.0f + 1.55f * glm::smoothstep(0.28f, 0.56f, phase)
+                                           * (1.0f - glm::smoothstep(0.68f, 0.92f, phase)))
+                           : 0.25f;
+    const float shedGate = glm::smoothstep(0.45f, 0.92f, bloom_) * glm::smoothstep(0.02f, 0.20f, flowerDensity_);
+    quota_ += dt * (22.0f + 9.0f * speed) * hanafubuki * shedGate;
+    while (quota_ >= 1.0f) {
+        quota_ -= 1.0f;
+        auto pos = origins_[std::uniform_int_distribution<size_t>(0, origins_.size() - 1)(rng_)];
+        float a = tau * random();
+        flying_.push_back({pos, {0.0f, -0.44f - 0.42f * random(), 0.0f}, 0.048f + 0.047f * random(),
+                           a, 1.5f, 1.7f + 3.0f * random(), random(), tau * random()});
     }
+
     instances_.clear();
     for (size_t i = 0; i < flying_.size();) {
         auto& p = flying_[i];
-        float phase = age_*p.spin + p.phase;
-        glm::vec3 drift = wind * (speed * (0.11f + 0.04f*std::sin(phase)));
-        drift += glm::vec3(0.34f*std::sin(phase), p.velocity.y, 0.26f*std::cos(phase*0.8f));
-        p.velocity = glm::mix(p.velocity, drift, 1.0f-std::exp(-3.5f*dt));
-        p.pos += p.velocity*dt;
-        p.yaw += dt*p.spin;
-        p.tilt += dt*(p.spin + 0.75f*std::sin(phase));
-        if (p.pos.y <= 0.012f) {
-            p.pos.y = 0.008f + 0.012f*random();
-            float landed[] = {p.pos.x,p.pos.y,p.pos.z,p.size,p.yaw,0.0f,p.tint};
-            if (carpet_.size() < maxGround*stride)
-                carpet_.insert(carpet_.end(), landed, landed+stride);
+        float ph = age_ * p.spin + p.phase;
+        glm::vec3 drift = wind * (speed * (0.12f + 0.05f * std::sin(ph)));
+        drift += glm::vec3(0.32f * std::sin(ph), p.velocity.y, 0.25f * std::cos(ph * 0.8f));
+        p.velocity = glm::mix(p.velocity, drift, 1.0f - std::exp(-3.5f * dt));
+        p.pos += p.velocity * dt;
+        p.yaw += dt * p.spin;
+        p.tilt += dt * (p.spin + 0.75f * std::sin(ph));
+        const float gy = Ground::heightAt(p.pos.x, p.pos.z, terrainRelief);
+        if (p.pos.y <= gy + 0.015f) {
+            p.pos.y = gy + 0.014f + 0.014f * random();
+            float landed[] = {p.pos.x, p.pos.y, p.pos.z, p.size, p.yaw, 0.0f, p.tint};
+            if (carpet_.size() < maxGround * stride)
+                carpet_.insert(carpet_.end(), landed, landed + stride);
             else {
-                std::copy_n(landed, stride, carpet_.begin()+replace_*stride);
-                replace_ = (replace_+1) % maxGround;
+                std::copy_n(landed, stride, carpet_.begin() + replace_ * stride);
+                replace_ = (replace_ + 1) % maxGround;
             }
             flying_[i] = flying_.back();
             flying_.pop_back();
         } else {
-            instances_.insert(instances_.end(), {p.pos.x,p.pos.y,p.pos.z,p.size,p.yaw,p.tilt,p.tint});
+            instances_.insert(instances_.end(), {p.pos.x, p.pos.y, p.pos.z, p.size, p.yaw, p.tilt, p.tint});
             ++i;
         }
     }
-    instances_.insert(instances_.end(), carpet_.begin(), carpet_.end());
+
+    if (carpetFade > 0.005f && !carpet_.empty()) {
+        const size_t base = instances_.size();
+        instances_.insert(instances_.end(), carpet_.begin(), carpet_.end());
+        if (carpetFade < 0.999f) {
+            for (size_t i = base; i + stride <= instances_.size(); i += stride)
+                instances_[i + 3] *= carpetFade;
+        }
+    }
     if (!instances_.empty())
-        petals_.uploadInstances(instances_, layout, static_cast<int>(instances_.size()/stride));
+        petals_.uploadInstances(instances_, layout, static_cast<int>(instances_.size() / stride));
 }
 
 void Sakura::draw(const Shader& shader, const glm::mat4& vp, float time, float speed,
                   const glm::vec3& wind, float height, bool shadow) const {
-    if (bloom_ <= 0.001f) return;
+    const bool drawFlowers = (bloom_ > 0.001f && flowerDensity_ > 0.001f);
+    const bool drawPetals  = (!shadow && petalScale_ > 0.001f && !instances_.empty());
+    if (!drawFlowers && !drawPetals) return;
     shader.use();
     shader.set("uViewProj", vp);
     shader.set("uTime", time);
@@ -158,11 +219,15 @@ void Sakura::draw(const Shader& shader, const glm::mat4& vp, float time, float s
     shader.set("uWindDir", wind);
     shader.set("uTreeHeight", height);
     shader.set("uBloom", bloom_);
-    shader.set("uFlower", 1);
+    shader.set("uFlowerDensity", flowerDensity_);
     if (shadow) shader.set("uShadowEnabled", 0);
-    flowers_.drawInstanced(static_cast<int>(origins_.size()));
-    if (!shadow) {
+    if (drawFlowers) {
+        shader.set("uFlower", 1);
+        flowers_.drawInstanced(static_cast<int>(origins_.size()));
+    }
+    if (drawPetals) {
         shader.set("uFlower", 0);
-        petals_.drawInstanced(static_cast<int>(instances_.size()/stride));
+        shader.set("uBloom", petalScale_);
+        petals_.drawInstanced(static_cast<int>(instances_.size() / stride));
     }
 }

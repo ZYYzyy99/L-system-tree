@@ -11,18 +11,28 @@ uniform float uWindSpeed;
 uniform float uTime;
 uniform float uTreeHeight;
 
-vec3 windDisplacement(vec3 pos) {
+vec3 windDisplacement(vec3 localPos, vec2 treeOriginXZ) {
     if (uWindSpeed <= 0.001) return vec3(0.0);
-    float h = clamp(pos.y / max(uTreeHeight, 1e-3), 0.0, 1.0);
-    float heightFactor = pow(h, 1.6);
-    vec2  cell = floor(pos.xz * 0.35);
-    float phase = fract(sin(dot(cell, vec2(12.9898, 78.233))) * 43758.5453);
-    float bend  = sin(uTime * 1.35 + phase * 6.2831 + dot(pos.xz, vec2(0.13, 0.23)));
-    float gust  = 0.8 + 0.2 * sin(uTime * 0.35 + pos.x * 0.5);
-    return uWindDir * (bend * uWindSpeed * 0.02 * heightFactor * gust);
+    float h = clamp(localPos.y / max(uTreeHeight, 1e-3), 0.0, 1.0);
+    float bendWeight = pow(h, 1.75);
+    vec2  worldXZ = localPos.xz + treeOriginXZ;
+    float waveSpeed = 1.05 + 0.22 * uWindSpeed;
+    float travel    = dot(worldXZ, uWindDir.xz) * 0.32 - uTime * waveSpeed;
+    float gustEnv   = 0.55 + 0.45 * sin(uTime * 0.52 + dot(treeOriginXZ, vec2(0.19, 0.13))
+                                        - dot(worldXZ, uWindDir.xz) * 0.10);
+    float primary   = 0.42 + 0.58 * (0.68 * sin(travel) + 0.32 * sin(travel * 1.73 + 1.1));
+    float lateral   = sin(travel * 0.87 + 1.9 + dot(worldXZ, vec2(0.27, -0.19))) * 0.18;
+    vec3  perp      = vec3(-uWindDir.z, 0.0, uWindDir.x);
+    float amp       = uWindSpeed * (0.018 + 0.0014 * min(uWindSpeed, 12.0))
+                    * bendWeight * (0.55 + 0.65 * gustEnv);
+    vec3  disp      = uWindDir * (primary * amp) + perp * (lateral * amp);
+    float horiz     = length(disp.xz);
+    disp.y         -= min(horiz * horiz * 0.14, 0.12 * uTreeHeight);
+    return disp;
 }
 
 void main() {
-    vec3 pos = aPos + windDisplacement(aPos);
-    gl_Position = uLightSpace * uModel * vec4(pos, 1.0);
+    vec4 world = uModel * vec4(aPos, 1.0);
+    world.xyz += windDisplacement(aPos, uModel[3].xz);
+    gl_Position = uLightSpace * world;
 }

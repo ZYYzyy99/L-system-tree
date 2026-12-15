@@ -10,6 +10,7 @@ layout(location = 6) in float aInstSize;
 layout(location = 7) in float aInstRot;
 layout(location = 8) in float aInstThreshold;
 
+uniform mat4 uModel;
 uniform mat4 uLightSpace;
 
 // ===== 风效果（与 leaf.vert 同步）=====
@@ -19,15 +20,24 @@ uniform float uTime;
 uniform float uTreeHeight;
 uniform float uCrownRadius;
 
-vec3 windDisplacement(vec3 pos) {
+vec3 windDisplacement(vec3 localPos, vec2 treeOriginXZ) {
     if (uWindSpeed <= 0.001) return vec3(0.0);
-    float h = clamp(pos.y / max(uTreeHeight, 1e-3), 0.0, 1.0);
-    float heightFactor = pow(h, 1.6);
-    vec2  cell = floor(pos.xz * 0.35);
-    float phase = fract(sin(dot(cell, vec2(12.9898, 78.233))) * 43758.5453);
-    float bend  = sin(uTime * 1.35 + phase * 6.2831 + dot(pos.xz, vec2(0.13, 0.23)));
-    float gust  = 0.8 + 0.2 * sin(uTime * 0.35 + pos.x * 0.5);
-    return uWindDir * (bend * uWindSpeed * 0.02 * heightFactor * gust);
+    float h = clamp(localPos.y / max(uTreeHeight, 1e-3), 0.0, 1.0);
+    float bendWeight = pow(h, 1.75);
+    vec2  worldXZ = localPos.xz + treeOriginXZ;
+    float waveSpeed = 1.05 + 0.22 * uWindSpeed;
+    float travel    = dot(worldXZ, uWindDir.xz) * 0.32 - uTime * waveSpeed;
+    float gustEnv   = 0.55 + 0.45 * sin(uTime * 0.52 + dot(treeOriginXZ, vec2(0.19, 0.13))
+                                        - dot(worldXZ, uWindDir.xz) * 0.10);
+    float primary   = 0.42 + 0.58 * (0.68 * sin(travel) + 0.32 * sin(travel * 1.73 + 1.1));
+    float lateral   = sin(travel * 0.87 + 1.9 + dot(worldXZ, vec2(0.27, -0.19))) * 0.18;
+    vec3  perp      = vec3(-uWindDir.z, 0.0, uWindDir.x);
+    float amp       = uWindSpeed * (0.018 + 0.0014 * min(uWindSpeed, 12.0))
+                    * bendWeight * (0.55 + 0.65 * gustEnv);
+    vec3  disp      = uWindDir * (primary * amp) + perp * (lateral * amp);
+    float horiz     = length(disp.xz);
+    disp.y         -= min(horiz * horiz * 0.14, 0.12 * uTreeHeight);
+    return disp;
 }
 
 out vec2 vUV;
@@ -42,48 +52,63 @@ void main() {
     vec3 right =  c * T + s * B;
     vec3 up    = -s * T + c * B;
 
-    // ===== 每片叶子独立摇晃（与 leaf.vert 完全一致）=====
-    vec2 P = aInstPos.xz + vec2(aInstThreshold) * 7.31;
-    float h1 = fract(sin(dot(P,          vec2(12.9898, 78.233))) * 43758.5453);
-    float h2 = fract(sin(dot(P + 3.7,    vec2(39.3467, 11.135))) * 57483.1123);
-    float h3 = fract(sin(dot(P + 8.1,    vec2(63.2311, 41.713))) * 28913.0581);
+    // ===== 与 leaf.vert 完全同步的三级分层自然叶风，确保阴影与叶片逐像素贴合 =====
+    vec3 anchorWorld = (uModel * vec4(aInstPos, 1.0)).xyz;
+    float v = clamp(aCorner.y, 0.0, 1.0);
+    vec3 bentRight = right;
+    vec3 bentUp    = up;
+    vec3 bentN     = N;
+    vec3 tipPushWorld = vec3(0.0);
 
-    float flutter = 0.0, turb = 0.0, flapAmp = 0.0, turbAmp = 0.0;
-    vec3  perp = vec3(1.0, 0.0, 0.0);
     if (uWindSpeed > 0.001) {
-        float env = 0.55 + 0.45 * sin(uTime * (1.1 + h3 * 1.6) + h2 * 6.2831);
-        float f1 = sin(uTime * (7.0 + h1 * 5.0) + h2 * 6.2831);
-        float f2 = sin(uTime * (11.0 + h3 * 4.0) + h1 * 6.2831 + 1.3);
-        flutter = f1 * (0.6 + 0.4 * f2) * env;
-        turb = sin(uTime * (23.0 + h2 * 9.0) + h3 * 6.2831)
-             * sin(uTime * (31.0 + h1 * 7.0) + h2 * 6.2831 + 2.2);
-        float windWell = smoothstep(0.0, 2.0, uWindSpeed);
-        // 树冠径向暴露度：离树干轴越远（树冠外层）越被风吹得明显，内部受荫蔽
-        // 树冠暴露度：径向离轴越远或越高（冠面/树冠外层）风越明显，内部荫蔽 —— 两个通道取最大
-        float rExp = mix(0.25, 1.0, smoothstep(0.0, uCrownRadius, length(aInstPos.xz)));
-        float hExp = mix(0.25, 1.0, smoothstep(0.55, 1.0, clamp(aInstPos.y / max(uTreeHeight, 1e-3), 0.0, 1.0)));
+        vec2 P = aInstPos.xz + vec2(aInstThreshold) * 7.31;
+        float h1 = fract(sin(dot(P,       vec2(12.9898, 78.233))) * 43758.5453);
+        float h2 = fract(sin(dot(P + 3.7, vec2(39.3467, 11.135))) * 57483.1123);
+
+        float rExp = mix(0.40, 1.0, smoothstep(0.0, max(uCrownRadius, 0.5), length(aInstPos.xz)));
+        float hExp = mix(0.40, 1.0, smoothstep(0.35, 0.95, clamp(aInstPos.y / max(uTreeHeight, 1e-3), 0.0, 1.0)));
         float exposure = max(rExp, hExp);
-        flapAmp = (0.012 * uWindSpeed + 0.0006 * uWindSpeed * uWindSpeed) * windWell * exposure;
-        turbAmp = uWindSpeed * 0.007 * windWell * exposure;
-        perp = normalize(cross(uWindDir, vec3(0.0, 1.0, 0.0)));
-        if (dot(perp, perp) < 1e-6) perp = T;
-        float twist = (f1 + f2) * 0.5 * min(uWindSpeed * 0.07, 0.85) * windWell * exposure;
-        float tc = cos(twist), ts = sin(twist);
-        vec3 rightT = tc * right + ts * up;
-        vec3 upT    = -ts * right + tc * up;
-        right = rightT;
-        up    = upT;
+
+        float windMag  = clamp(uWindSpeed / 8.0, 0.0, 1.25);
+        float waveSpd  = 1.05 + 0.22 * uWindSpeed;
+        float gustWave = dot(anchorWorld.xz, uWindDir.xz) * 0.45 - uTime * waveSpd;
+        float gustEnv  = 0.42 + 0.58 * (0.55 + 0.45 * sin(uTime * 0.58 - dot(anchorWorld.xz, uWindDir.xz) * 0.14 + 0.6));
+
+        float clusterPhase = dot(anchorWorld, vec3(0.65, 0.40, 0.55));
+        float clusterSway  = sin(uTime * (1.75 + 0.18 * uWindSpeed) - clusterPhase) * 0.65
+                           + sin(gustWave * 1.4 + clusterPhase * 0.4) * 0.35;
+
+        float flutter = sin(uTime * (3.2 + h1 * 1.7 + 0.25 * uWindSpeed) + h2 * 6.2831 - dot(anchorWorld.xz, uWindDir.xz) * 0.8)
+                      * (0.55 + 0.45 * sin(uTime * (1.6 + h2 * 0.9) + h1 * 6.2831));
+
+        float flex = v * v;
+        float pitchAng = (0.12 + 0.22 * clusterSway + 0.14 * flutter) * windMag * exposure * gustEnv * (0.35 + 0.65 * v);
+        pitchAng = clamp(pitchAng, -0.58, 0.68);
+        float pc = cos(pitchAng), ps = sin(pitchAng);
+        vec3 upP =  pc * bentUp + ps * bentN;
+        vec3 nP  = -ps * bentUp + pc * bentN;
+        bentUp = upP;
+        bentN  = nP;
+
+        float rollAng = (0.20 * flutter + 0.12 * clusterSway) * windMag * exposure * (0.45 + 0.55 * gustEnv)
+                      * smoothstep(0.05, 0.90, v);
+        rollAng = clamp(rollAng, -0.52, 0.52);
+        float rc = cos(rollAng), rs = sin(rollAng);
+        vec3 rR =  rc * bentRight + rs * bentN;
+        vec3 nR = -rs * bentRight + rc * bentN;
+        bentRight = rR;
+        bentN     = nR;
+
+        float pushAmp  = aInstSize * (0.22 * windMag + 0.12 * windMag * windMag) * exposure * gustEnv;
+        float pushWave = 0.52 + 0.48 * (0.60 * clusterSway + 0.40 * flutter);
+        vec3  perp = vec3(-uWindDir.z, 0.0, uWindDir.x);
+        tipPushWorld = (uWindDir * (pushWave * pushAmp) + perp * (flutter * pushAmp * 0.22)) * flex;
+        tipPushWorld.y -= min(length(tipPushWorld.xz) * 0.18, aInstSize * 0.15) * flex;
     }
 
-    vec3 world = aInstPos + (right * aCorner.x + up * aCorner.y) * aInstSize
-                           + N * aCorner.z * aInstSize;
-
-    world += windDisplacement(aInstPos);
-    if (uWindSpeed > 0.001) {
-        world += uWindDir * (flutter * flapAmp)
-               + perp      * (turb * turbAmp)
-               + vec3(0.0, flutter * uWindSpeed * 0.0025, 0.0);
-    }
+    vec3 localPos = aInstPos + (bentRight * aCorner.x + bentUp * aCorner.y + bentN * aCorner.z) * aInstSize;
+    vec3 world = (uModel * vec4(localPos, 1.0)).xyz;
+    world += windDisplacement(aInstPos, uModel[3].xz) + tipPushWorld;
 
     vUV = aUV;
     vThreshold = aInstThreshold;
