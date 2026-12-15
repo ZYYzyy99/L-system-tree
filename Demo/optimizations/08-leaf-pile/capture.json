@@ -1,0 +1,8 @@
+{
+  "images": [
+    {"file": "default-startup.png", "settled": 195, "ms": 3.4459, "fps": 290.2},
+    {"file": "autumn-pile-early.png", "settled": 195, "ms": 3.0015, "fps": 333.167},
+    {"file": "autumn-pile-thick.png", "settled": 1911, "ms": 3.0362, "fps": 329.359},
+    {"file": "autumn-pile-closeup.png", "settled": 1911, "ms": 3.3399, "fps": 299.41}
+  ]
+}

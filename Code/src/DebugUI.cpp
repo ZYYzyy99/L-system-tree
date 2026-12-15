@@ -48,7 +48,8 @@ bool DebugUI::wantsMouse() const { return ImGui::GetIO().WantCaptureMouse; }
 bool DebugUI::draw(LSystemParams& p, SeasonCycle& season, bool& shadows,
                    bool& showLeaves, bool& resetView, bool& screenshot,
                    int branches, int leaves, float fps, float& windSpeed,
-                   int fallingCount, float& soilRadius, float& soilFeather,
+                   int fallingCount, int settledCount, bool& clearLeafPile,
+                   float& soilRadius, float& soilFeather,
                    float& grassDensity, float& grassHeight, float& terrainRelief,
                    DecorParams& decor, bool& decorEnabled,
                    int decorRocks, int decorShrubs, int decorFlowers) {
@@ -58,7 +59,8 @@ bool DebugUI::draw(LSystemParams& p, SeasonCycle& season, bool& shadows,
     ImGui::SetNextWindowSize(ImVec2(365, 500), ImGuiCond_FirstUseEver);
     ImGui::Begin("L-System Tree");
 
-    ImGui::Text("%.0f FPS   branches %d   leaves %d   falling %d", fps, branches, leaves, fallingCount);
+    ImGui::Text("%.0f FPS  branches %d  leaves %d", fps, branches, leaves);
+    ImGui::TextDisabled("falling %d   leaf pile %d", fallingCount, settledCount);
     ImGui::Separator();
 
     if (ImGui::CollapsingHeader("Tree shape", ImGuiTreeNodeFlags_DefaultOpen)) {
@@ -110,14 +112,15 @@ bool DebugUI::draw(LSystemParams& p, SeasonCycle& season, bool& shadows,
         ImGui::SameLine();
         if (ImGui::Button("Restore defaults")) {
             p = LSystemParams{};
-            season.setPhase(1.0f);
+            season.setPhase(2.0f);
             season.speed = 0.0f;
             showLeaves = true;
             resetView = true;
-            windSpeed = 0.0f;   // Wind 滑块一并归零
+            windSpeed = 2.2f;   // 恢复秋日微风
             soilRadius = 0.0f; soilFeather = 0.12f;
             grassDensity = 75.0f; grassHeight = 0.45f;   // Ground 滑块
             terrainRelief = 1.0f;
+            clearLeafPile = true;
             decor = DecorParams{};                       // Environment 面板
             decorEnabled = true;
             dirty = true;
@@ -190,6 +193,9 @@ bool DebugUI::draw(LSystemParams& p, SeasonCycle& season, bool& shadows,
         if (ImGui::Button("Autumn")) season.setPhase(2.0f);
         ImGui::SameLine();
         if (ImGui::Button("Winter")) season.setPhase(3.0f);
+        if (settledCount > 0) {
+            if (ImGui::Button("Clear leaf pile")) clearLeafPile = true;
+        }
     }
 
     if (ImGui::CollapsingHeader("Render")) {

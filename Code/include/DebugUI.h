@@ -19,7 +19,8 @@ public:
     bool draw(LSystemParams& params, SeasonCycle& season, bool& shadows,
               bool& showLeaves, bool& resetView, bool& screenshot,
               int branchCount, int leafCount, float fps, float& windSpeed,
-              int fallingCount, float& soilRadius, float& soilFeather,
+              int fallingCount, int settledCount, bool& clearLeafPile,
+              float& soilRadius, float& soilFeather,
               float& grassDensity, float& grassHeight, float& terrainRelief,
               DecorParams& decor, bool& decorEnabled,
               int decorRocks, int decorShrubs, int decorFlowers);

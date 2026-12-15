@@ -36,6 +36,7 @@ public:
     bool captureLighting(const std::string& directory); // 光照验收：四季 × 固定机位，含 FPS
     bool captureDayNight(const std::string& directory); // 昼夜交替与月亮星空验收截图
     bool captureGodRays(const std::string& directory);  // 穿过树冠的体积光束（丁达尔光柱）验收截图
+    bool captureLeafPile(const std::string& directory); // 默认启动美感 + 秋季实体落叶堆积验收截图
     void run();
     void setWindSpeed(float speed) { windSpeed_ = speed; }   // --wind 命令行（capture 模式）用
     void setDecorEnabled(bool on) { decorEnabled_ = on; }    // --no-decor：A/B 对比用
@@ -90,7 +91,7 @@ private:
     bool      screenshot_ = false;
     float     fps_ = 0.0f;
 
-    float     windSpeed_ = 0.0f;   // 风速 (m/s)，UI Wind 滑块控制
+    float     windSpeed_ = 2.2f;   // 默认秋日微风 (m/s)，首帧即有轻盈飘叶与散落积叶
     float     windTime_  = 0.0f;   // 风动画时间（每帧取 glfwGetTime）
     FallingLeaves falling_;        // 落叶粒子系统（量随风速，物理下落）
     float soilRadius_  = 0.0f;   // 树根土壤圈半径（米）

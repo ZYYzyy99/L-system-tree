@@ -45,6 +45,28 @@ out float vThreshold;
 out float vCrownAO;
 
 void main() {
+    if (uFalling > 1.5) {
+        // 实体堆积落叶：平贴起伏地形坡面，沿随机法线微倾与旋转形成蓬松落叶层
+        vec3 N = normalize(aInstNormal);
+        vec3 T = normalize(aInstTangent - N * dot(aInstTangent, N));
+        vec3 B = normalize(cross(N, T));
+        float c = cos(aInstRot), s = sin(aInstRot);
+        vec3 right =  c * T + s * B;
+        vec3 fwd   = -s * T + c * B;
+        vec2 centered = vec2(aCorner.x, aCorner.y - 0.5);
+        vec3 world = aInstPos + (right * centered.x + fwd * centered.y) * aInstSize;
+
+        vWorldPos = world;
+        vNormal   = N;
+        vUV       = aUV;
+        vThreshold = aInstThreshold;
+        // 落地叶片按随机种子拉开深浅（底层/陈叶更暗褐，新落叶片偏暖金），避免整堆发亮发平
+        vCrownAO  = mix(0.45, 0.78, fract(aInstThreshold * 37.3 + 0.17));
+        vLightSpacePos = uLightSpace * vec4(world, 1.0);
+        gl_Position = uViewProj * vec4(world, 1.0);
+        return;
+    }
+
     if (uFalling > 0.5) {
         // 落叶：位置/翻滚角由 CPU 每帧算好（aInstPos=世界坐标）。
         // billboard：以视线为法线建屏面基，aInstRot 做绕视线轴的翻滚。
