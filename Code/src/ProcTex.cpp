@@ -86,11 +86,11 @@ std::vector<unsigned char> bark(int size, int variant) {
     const int vi = ((variant % 4) + 4) % 4;
     const int seed = 17 + vi * 53;
 
-    // 春/夏/秋/冬 四套树皮深浅色：深色打底，浅色随高度场浮出
+    // 春/夏/秋/冬 四套树皮深浅色：冬季保留冷深褐灰底色，朝上面由 shader 积雪拉开层次
     static const float kDark[4][3]  = {{0.10f,0.07f,0.05f}, {0.09f,0.07f,0.05f},
-                                       {0.13f,0.08f,0.05f}, {0.16f,0.16f,0.18f}};
+                                       {0.13f,0.08f,0.05f}, {0.08f,0.075f,0.075f}};
     static const float kLight[4][3] = {{0.66f,0.54f,0.42f}, {0.58f,0.47f,0.36f},
-                                       {0.64f,0.44f,0.30f}, {0.74f,0.76f,0.78f}};
+                                       {0.64f,0.44f,0.30f}, {0.42f,0.39f,0.37f}};
 
     for (int y = 0; y < size; ++y) {
         for (int x = 0; x < size; ++x) {

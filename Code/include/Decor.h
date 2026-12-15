@@ -2,6 +2,7 @@
 #include "Mesh.h"
 #include <array>
 #include <glm/glm.hpp>
+#include <vector>
 
 // ---------------------------------------------------------------------------
 //  Decor：地面环境点缀（随机石头 / 灌木 / 野花）
@@ -22,6 +23,12 @@ struct DecorParams {
     unsigned seed      = 2026u;    // 撒点种子（Rescatter 换一个值即可整片重排）
 };
 
+struct GrassAnchor {
+    glm::vec2 pos{0.0f};
+    float     radius = 0.0f;
+    int       kind   = 0;   // 0=石头 1=灌木 2=野花
+};
+
 class Decor {
 public:
     void setSunDir(const glm::vec3& dir) { shadowSun_ = dir; }   // 阴影方向跟随场景太阳
@@ -36,6 +43,7 @@ public:
     int  shrubCount() const { return shrubCount_; }
     int  flowerCount() const { return flowerCount_; }
     bool empty() const { return rockCount_ + shrubCount_ + flowerCount_ == 0; }
+    const std::vector<GrassAnchor>& grassAnchors() const { return grassAnchors_; }
 
 private:
     std::array<Mesh, 3> rockMeshes_;    // 3 种岩石外形（同一套实例布局）
@@ -53,4 +61,5 @@ private:
 
     int  rockCount_ = 0, shrubCount_ = 0, flowerCount_ = 0;
     bool meshesReady_ = false;          // 网格/实例缓冲只在首次 build 时创建
+    std::vector<GrassAnchor> grassAnchors_;   // 石头/灌木/野花位置：供自然丛生草簇贴边生长
 };

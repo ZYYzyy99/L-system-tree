@@ -25,10 +25,12 @@ uniform float uShadowTexel;
 uniform int   uPCFRadius;
 
 
-uniform float uSnowAmount;     // 地面积雪覆盖度 0~1（树干绘制时置 0）
-uniform vec3  uSnowColor;      // 积雪颜色
-uniform float uDirtAmount;     // 秋季泥土化程度 0~1（树干绘制时置 0）
-uniform vec3  uDirtColor;      // 裸土颜色
+uniform float uSnowAmount;       // 积雪覆盖度 0~1（地面全铺，树干仅朝上面挂雪）
+uniform vec3  uSnowColor;        // 积雪颜色
+uniform float uDirtAmount;       // 秋季泥土化程度 0~1（树干绘制时置 0）
+uniform vec3  uDirtColor;        // 裸土颜色
+uniform float uAutumnAmount;     // 纯秋季权重 0~1（驱动枯草调色与树下落叶地毯）
+uniform float uCrownGroundRadius;// 树冠投影半径（米），控制树下落叶地毯范围
 
 uniform sampler2D uNormalMapA; // 树皮法线贴图（季节 A）
 uniform sampler2D uNormalMapB; // 树皮法线贴图（季节 B）
@@ -121,9 +123,20 @@ float shadowFactor(vec3 N) {
 }
 
 // ---- 由屏幕空间导数重建 TBN，把切线空间法线贴图转回世界空间 ----
-// 让树皮拥有真实的沟壑凹凸，而无需增加网格面数
+// 让树皮拥有真实的沟壑凹凸；地面使用解析世界坐标有限差分，避免 dFdx 产生 2x2 块状棱角
 vec3 appliedNormal(vec3 N) {
-    if (uUseNormalMap != 1) return N;   // 地面不做屏幕空间浮雕：低频率高度场经 dFdx 会形成棱角分明的明暗斑块
+    if (uUseNormalMap != 1) {
+        float distXZ = length(uCameraPos.xz - vWorldPos.xz);
+        float reliefFade = (1.0 - smoothstep(10.0, 26.0, distXZ)) * (1.0 - 0.65 * uSnowAmount);
+        if (reliefFade <= 0.001) return N;
+        const float eps = 0.06;
+        vec2 p = vWorldPos.xz * 3.6;
+        float hC = fbm2(p);
+        float hX = fbm2(p + vec2(eps, 0.0));
+        float hZ = fbm2(p + vec2(0.0, eps));
+        vec3 bump = vec3((hC - hX) * 1.15 * reliefFade, 1.0, (hC - hZ) * 1.15 * reliefFade);
+        return normalize(bump);
+    }
 
     vec3 dp1 = dFdx(vWorldPos);
     vec3 dp2 = dFdy(vWorldPos);
@@ -207,22 +220,61 @@ void main() {
         }
     }
 
-    // 地表季节覆盖：世界坐标噪声做"斑块遮罩"，
-    // 让裸土/积雪一片片长出来，交界处自然交错
+    // 地表季节覆盖 / 树干冬季顶面挂雪
+    float barkSnowMask = 0.0;
+    if (uUseNormalMap == 0) {
+        // 秋季余草转暖枯黄：消除树根周围残留的突兀亮绿斑
+        if (uDirtAmount > 0.001) {
+            float gLuma = dot(albedo, vec3(0.299, 0.587, 0.114));
+            vec3 autumnGrass = mix(vec3(gLuma) * vec3(1.08, 0.86, 0.50),
+                                   vec3(0.32, 0.25, 0.12), 0.45);
+            albedo = mix(albedo, autumnGrass, smoothstep(0.0, 0.85, uDirtAmount) * 0.88);
+        }
 
-    if (uSnowAmount > 0.001 || uDirtAmount > 0.001) {
-        float n = nBig * 0.62 + nFine * 0.38;
+        if (uSnowAmount > 0.001 || uDirtAmount > 0.001) {
+            float n = nBig * 0.62 + nFine * 0.38;
 
-        // 秋天：草色褪去，露出斑驳裸土（土壤圈之外也逐步变土）
-        float dirtMask = coverMask(uDirtAmount, n);
-        vec3 drySoil = uDirtColor * (0.72 + 0.55 * nFine);
-        albedo = mix(albedo, drySoil, dirtMask);
+            // 秋天：草色褪去，露出斑驳裸土（土壤圈之外也逐步变土）
+            float dirtMask = coverMask(uDirtAmount, n);
+            vec3 drySoil = uDirtColor * (0.72 + 0.55 * nFine);
+            albedo = mix(albedo, drySoil, dirtMask);
+        }
 
-        // 冬天：雪盖在最上层（树根土壤圈也被雪盖住，符合现实）
-        float nSnow = nBig * 0.55 + nFine * 0.45 + 0.06;
-        float snowMask = coverMask(uSnowAmount, nSnow);
-        vec3 snowy = uSnowColor * (0.93 + 0.10 * nFine);
-        albedo = mix(albedo, snowy, snowMask);
+        // 秋季树下落叶地毯：在树冠投影区及风吹外缘铺一层红橙金落叶碎斑
+        if (uAutumnAmount > 0.001 && uCrownGroundRadius > 0.1) {
+            float crownR = uCrownGroundRadius;
+            float litterNoise = fbm2(wp * 0.72 + 4.3);
+            float radial = 1.0 - smoothstep(crownR * 0.45, crownR * 1.85,
+                                            dRoot + (litterNoise - 0.5) * crownR * 0.90);
+            float leafClump = smoothstep(0.22, 0.70, fbm2(wp * 1.85 + 17.2) + 0.34 * radial);
+            // 多尺度叶片碎点：中频叶堆 + 高频单叶斑点，避免大块模糊色斑
+            float leafMid   = vnoise(wp * 16.0 + 3.1);
+            float leafFine  = vnoise(wp * 38.0 + 11.7);
+            float leafSpeck = smoothstep(0.32, 0.78, leafMid * 0.55 + leafFine * 0.45);
+            float leafTone  = vnoise(wp * 24.0 + 21.4);
+            float litterMask = radial * leafClump * uAutumnAmount * (0.35 + 0.65 * leafSpeck);
+            vec3 goldLeaf   = vec3(0.48, 0.28, 0.06);
+            vec3 russetLeaf = vec3(0.36, 0.14, 0.05);
+            vec3 dryLeaf    = vec3(0.22, 0.13, 0.06);
+            vec3 leafCol = mix(russetLeaf, goldLeaf, smoothstep(0.28, 0.76, leafTone));
+            leafCol = mix(dryLeaf, leafCol, 0.35 + 0.65 * leafSpeck);
+            albedo = mix(albedo, leafCol, clamp(litterMask * 0.90, 0.0, 0.90));
+        }
+
+        // 冬天：雪盖在最上层（覆盖土壤圈与秋季落叶，符合现实）
+        if (uSnowAmount > 0.001) {
+            float nSnow = nBig * 0.55 + nFine * 0.45 + 0.06;
+            float snowMask = coverMask(uSnowAmount, nSnow);
+            vec3 snowy = uSnowColor * (0.93 + 0.10 * nFine);
+            albedo = mix(albedo, snowy, snowMask);
+        }
+    } else if (uSnowAmount > 0.001) {
+        // 树干 / 树枝 / 板根冬季顶面挂雪：只落在朝上的枝面与根脊顶部，底面保留深冷树皮
+        float upFace = smoothstep(0.32, 0.78, normalize(vNormal).y);
+        float snowPatch = fbm2(wp * 2.4 + vec2(vWorldPos.y * 1.35, -vWorldPos.y * 0.95));
+        barkSnowMask = upFace * smoothstep(0.22, 0.68, snowPatch + 0.30 * uSnowAmount) * uSnowAmount;
+        vec3 barkSnow = uSnowColor * (0.94 + 0.08 * snowPatch);
+        albedo = mix(albedo, barkSnow, barkSnowMask * 0.92);
     }
 
     vec3 N = normalize(appliedNormal(vNormal));
@@ -233,17 +285,11 @@ void main() {
     float ndl    = max(dot(N, L), 0.0);
     float shadow = shadowFactor(N);
 
-    // 方案C：消去树影豁免
-    /*
-    // 树影豁免：2m 圈内完全无影（纯棕不受干扰）；圈外 0.05m 极窄过渡，肉眼几乎不可见
-    float shadeExempt = 1.0 - smoothstep(uSoilRadius, uSoilRadius + 0.05, dRoot);
-    shadow = mix(shadow, 1.0, shadeExempt);
-    */
-
     vec3 ambient = mix(uGroundAmbient, uSkyAmbient, N.y * 0.5 + 0.5) * albedo;
     vec3 diffuse = albedo * uLightColor * ndl * shadow;
-    float spec   = pow(max(dot(N, H), 0.0), uShininess) * 0.12 * shadow * ndl;
-    spec *= (1.0 - soilMask);          // 土壤不反光：圈内去掉高光，避免土面出现浅灰亮斑
+    float specBase = (uUseNormalMap == 1) ? 0.065 : 0.08;
+    float spec   = pow(max(dot(N, H), 0.0), uShininess) * specBase * shadow * ndl;
+    spec *= (1.0 - soilMask) * (1.0 - barkSnowMask);
 
     vec3 color = ambient + diffuse + uLightColor * spec;
 

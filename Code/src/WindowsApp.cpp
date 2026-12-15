@@ -124,8 +124,8 @@ bool WindowsApp::init(const char* title, int width, int height, bool visible) {
     std::printf("[Tree] branches=%d leaves=%d\n", tree_.branchCount(), tree_.leafCount());
     falling_.init(&tree_.leafSites());   // 落叶出生点：从树冠真实叶片位置采样
     snow_.init(5000);                    // 降雪粒子（冬季才可见）
-    buildGrass();                        // 土壤圈上的草（固定种子，capture 可复现）
-    buildDecor();                        // 环境点缀：石头/灌木/野花（固定种子，可复现）
+    buildDecor();                        // 环境点缀：石头/灌木/野花（先撒点，供草簇贴边生长）
+    buildGrass();                        // 土壤圈 + 自然丛生草簇（固定种子，capture 可复现）
 
     resetComparisonView();
 
@@ -193,8 +193,8 @@ void WindowsApp::run() {
             falling_.reset(params_.seed);
             if (params_.sakura) sakura_.rebuild(tree_.leafSites(), params_.seed);
         }
-        buildGrass();   // 草密度/高度/土壤半径/树种子变化时自动重建
-        buildDecor();   // 点缀数量/半径/尺寸/种子变化时自动重撒
+        buildDecor();   // 点缀数量/半径/尺寸/种子变化时自动重撒（先于草簇，提供贴边锚点）
+        buildGrass();   // 草密度/高度/土壤半径/点缀锚点变化时自动重建
         if (resetView) resetComparisonView();
 
         if (presentation_.visible) presentation_.draw(camera_);
@@ -362,6 +362,7 @@ bool WindowsApp::captureDecor(const std::string& directory) {
     windSpeed_ = 2.4f;             // 轻风：灌木/野花有轻微动作，但不至于糊
     tree_.rebuild(params_);
     buildDecor();
+    buildGrass();
 
     std::ofstream record(folder / "capture.json");
     record << "{\n  \"tree_seed\": " << params_.seed
@@ -401,6 +402,7 @@ bool WindowsApp::captureDecor(const std::string& directory) {
     for (const Shot& shot : shots) {
         for (bool on : {false, true}) {
             decorEnabled_ = on;
+            buildGrass();
             camera_.target = shot.target;
             camera_.distance = shot.distance;
             camera_.yawDeg = shot.yaw;
@@ -418,6 +420,7 @@ bool WindowsApp::captureDecor(const std::string& directory) {
 
     // 四季：同一机位看点缀随季节变化（冬季自动给石头/灌木挂雪、野花收场）
     decorEnabled_ = true;
+    buildGrass();
     camera_.target = shots[0].target;
     camera_.distance = shots[0].distance;
     camera_.yawDeg = shots[0].yaw;
@@ -457,8 +460,8 @@ bool WindowsApp::captureLighting(const std::string& directory) {
     fallSimTime_ = 3.7f;
     falling_.reset(params_.seed);
     tree_.rebuild(params_);
-    buildGrass();
     buildDecor();
+    buildGrass();
 
     const glm::vec3 center = tree_.center();
     const float height = tree_.height();
@@ -749,12 +752,17 @@ void WindowsApp::shadowPass(const glm::mat4& lightMat, const SeasonLook& look, i
     glEnable(GL_CULL_FACE);
 }
 
-// 土壤圈上的草：密度/高度/半径/树种子变化时才重建（实例化，代价低）
+// 自然丛生草簇 + 土壤圈草地：密度/高度/半径/树种子/点缀变化时才重建（实例化，代价低）
 void WindowsApp::buildGrass() {
     const float d = grassDensity_, h = grassHeight_, r = soilRadius_, s = (float)params_.seed;
-    if (d == lastGrassDensity_ && h == lastGrassHeight_ && r == lastGrassRadius_ && s == lastGrassSeed_) return;
-    lastGrassDensity_ = d; lastGrassHeight_ = h; lastGrassRadius_ = r; lastGrassSeed_ = s;
-    grass_.build(r, h, (int)d, params_.seed);
+    const bool meadow = decorEnabled_;
+    const unsigned decorSig = decorParams_.seed ^ ((unsigned)decor_.grassAnchors().size() * 2654435761u);
+    if (d == lastGrassDensity_ && h == lastGrassHeight_ && r == lastGrassRadius_ &&
+        s == lastGrassSeed_ && meadow == lastGrassMeadow_ && decorSig == lastGrassDecorSig_) return;
+    lastGrassDensity_ = d; lastGrassHeight_ = h; lastGrassRadius_ = r;
+    lastGrassSeed_ = s; lastGrassMeadow_ = meadow; lastGrassDecorSig_ = decorSig;
+    grass_.build(r, h, (int)d, params_.seed, meadow,
+                 meadow ? decor_.grassAnchors() : std::vector<GrassAnchor>{});
 }
 
 // 环境点缀：数量/半径/尺寸/种子/土壤半径任一变化才重新撒点（确定性，capture 可复现）
@@ -910,6 +918,8 @@ void WindowsApp::render() {
     meshShader_.set("uRootRadius", rootRadius);
     meshShader_.set("uDirtAmount", dirtCover);                 // 秋季裸土
     meshShader_.set("uDirtColor", glm::vec3(0.18f, 0.14f, 0.11f));
+    meshShader_.set("uAutumnAmount", autumn * (1.0f - snowCover));   // 秋季落叶地毯
+    meshShader_.set("uCrownGroundRadius", tree_.radius());
     meshShader_.set("uTreePos", glm::vec3(0.0f));                 // 树根位于原点
     meshShader_.set("uSoilRadius", soilRadius_);                  // 树根土壤圈
     meshShader_.set("uSoilColor", glm::vec3(0.34f, 0.26f, 0.18f));   // 明亮裸土棕（避免暗成黑斑）
@@ -919,8 +929,8 @@ void WindowsApp::render() {
     ground_.bindTexture(0);
     ground_.bindTexture(1);
     ground_.draw();
-    meshShader_.set("uSnowAmount", 0.0f);                      // 树干/树枝不积雪
     meshShader_.set("uDirtAmount", 0.0f);
+    meshShader_.set("uAutumnAmount", 0.0f);
 
     // 环境点缀的接地阴影：紧贴地面画一层乘性暗化贴片，
     // 太阳仰角高（~51°）时石头/灌木的几何影子会完全藏在自己脚下，靠这层补出"落地感"

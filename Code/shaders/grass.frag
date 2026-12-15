@@ -76,9 +76,15 @@ void main() {
     vec3 L = normalize(uLightDir);
     float ndl    = abs(dot(N, L));
     float shadow = shadowFactor(N);
-    vec3 color = mix(uGroundAmbient, uSkyAmbient, N.y * 0.5 + 0.5) * albedo
-               + albedo * uLightColor * (0.35 + 0.75 * ndl) * shadow;
-    color *= 0.88; // 整体调深（避免 ACES 压缩抵消基色降深）
+
+    // 根部接触遮蔽 + 树干近处解析式柔暗（独立于土壤圈，消除“草浮在地表”感）
+    float rootAO = mix(0.52, 1.0, smoothstep(0.0, 0.45, vUV.y));
+    float treeAO = mix(0.76, 1.0, smoothstep(0.40, 2.20, length(vWorld.xz)));
+    float ao = rootAO * treeAO;
+
+    vec3 color = mix(uGroundAmbient, uSkyAmbient, N.y * 0.5 + 0.5) * albedo * ao
+               + albedo * uLightColor * (0.35 + 0.75 * ndl) * shadow * mix(0.72, 1.0, rootAO);
+    color *= 0.76; // 略微压深，使受光草叶与草地底色自然融合而不发粉亮
 
     // 色彩分级：曝光 -> ACES -> gamma -> 饱和度恢复（与 leaf.frag 相同）
     color *= uExposure;

@@ -96,7 +96,9 @@ private:
     float grassHeight_  = 0.45f; // 草叶高度上限（米）；每株随机 [0.20, 上限]，不高不矮
     float lastGrassDensity_ = -1.0f, lastGrassHeight_ = -1.0f;
     float lastGrassRadius_  = -1.0f, lastGrassSeed_    = -1.0f;   // 重建去重
-    Grass grass_;              // 土壤圈上的草（实例化草叶）
+    bool  lastGrassMeadow_  = false;
+    unsigned lastGrassDecorSig_ = 0;
+    Grass grass_;              // 土壤圈 + 自然丛生草簇（实例化草叶）
 
     // ---- 环境点缀：随机石头 / 灌木 / 野花 ----
     Decor       decor_;

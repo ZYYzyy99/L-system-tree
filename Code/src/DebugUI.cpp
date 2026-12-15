@@ -141,11 +141,11 @@ bool DebugUI::draw(LSystemParams& p, SeasonCycle& season, bool& shadows,
         ImGui::BeginDisabled(soilRadius <= 0.0f);
         ImGui::SliderFloat("Soil feather", &soilFeather, 0.0f, 1.0f, "%.2f");
         ImGui::SetItemTooltip("Width of the soft transition at the soil edge (0.12 = crisp).");
-        ImGui::SliderFloat("Grass density", &grassDensity, 0.0f, 120.0f, "%.0f /m²");
-        ImGui::SetItemTooltip("Grass tufts on the soil disc. 0 = off.");
-        ImGui::SliderFloat("Grass height", &grassHeight, 0.10f, 0.80f, "%.2f m");
-        ImGui::SetItemTooltip("Max blade height; each blade is random between 0.20 m and this.");
         ImGui::EndDisabled();
+        ImGui::SliderFloat("Grass density", &grassDensity, 0.0f, 120.0f, "%.0f /m²");
+        ImGui::SetItemTooltip("Density of natural grass tufts (and soil disc grass when enabled). 0 = off.");
+        ImGui::SliderFloat("Grass height", &grassHeight, 0.10f, 0.80f, "%.2f m");
+        ImGui::SetItemTooltip("Max blade height for grass tufts.");
         ImGui::PopItemWidth();
     }
 
