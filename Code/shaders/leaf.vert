@@ -20,6 +20,8 @@ uniform float uWindSpeed;
 uniform float uTime;
 uniform float uTreeHeight;
 uniform float uCrownRadius;
+uniform vec3  uCrownCenter;
+uniform float uCrownSphereRadius;
 
 vec3 windDisplacement(vec3 pos) {
     if (uWindSpeed <= 0.001) return vec3(0.0);
@@ -40,6 +42,7 @@ out vec3 vNormal;
 out vec2 vUV;
 out vec4 vLightSpacePos;
 out float vThreshold;
+out float vCrownAO;
 
 void main() {
     if (uFalling > 0.5) {
@@ -59,6 +62,7 @@ void main() {
         vNormal   = toCam;
         vUV       = aUV;
         vThreshold = aInstThreshold;
+        vCrownAO  = 1.0;
         vLightSpacePos = uLightSpace * vec4(world, 1.0);
         gl_Position = uViewProj * vec4(world, 1.0);
         return;
@@ -122,7 +126,19 @@ void main() {
     }
 
     vWorldPos = world;
-    vNormal   = normalize(right*aNormal.x+up*aNormal.y+N*aNormal.z);
+    vec3 leafN = normalize(right * aNormal.x + up * aNormal.y + N * aNormal.z);
+
+    // 树冠球面偏转法线（Bent Normals）+ 冠心内部自遮蔽（Crown AO）：
+    // 让整个树冠呈现蓬松连贯的受光/背光体块，同时保留单片叶片的翻转微光
+    vec3 fromCenter = world - uCrownCenter;
+    float radialLen = length(fromCenter);
+    vec3 radialDir = (radialLen > 1e-4) ? (fromCenter / radialLen) : vec3(0.0, 1.0, 0.0);
+    float sphereR = max(uCrownSphereRadius, 0.5);
+    float radialNorm = clamp(radialLen / sphereR, 0.0, 1.0);
+    float heightNorm = clamp((fromCenter.y / sphereR) * 0.5 + 0.5, 0.0, 1.0);
+    vCrownAO = mix(0.46, 1.0, smoothstep(0.08, 0.92, radialNorm * 0.62 + heightNorm * 0.38));
+    vNormal  = normalize(mix(leafN, radialDir, 0.45));
+
     vUV       = aUV;
     vThreshold = aInstThreshold;
     vLightSpacePos = uLightSpace * vec4(world, 1.0);

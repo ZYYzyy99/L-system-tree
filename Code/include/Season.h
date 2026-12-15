@@ -15,6 +15,7 @@ struct SeasonLook {
     glm::vec3 groundAmbient{0.28f, 0.30f, 0.25f};    // 半球环境光：地面反弹侧
     glm::vec3 transmissionColor{1.05f, 1.20f, 0.60f};// 叶片透射的颜色乘子（按季节偏黄绿/橙红）
     glm::vec3 fogColor{0.74f, 0.84f, 0.94f};
+    glm::vec3 sunDir{0.485f, 0.776f, 0.388f};        // 随季节变化的太阳方向（已归一化）
     float leafDensity = 1.0f;
     float sunIntensity = 1.0f;
 };

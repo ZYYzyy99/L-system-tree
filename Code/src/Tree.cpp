@@ -42,6 +42,23 @@ void Tree::rebuild(const LSystemParams& p) {
     const bool refined=p.improvedSkeleton && p.branchHierarchy && p.distributedLeaves && p.refinedMesh;
     buildTrunk(skel_.branches, 12, refined, p.rootFlare, p.seed);   // 12 面圆柱：比原来 8 面更平滑
     buildLeaves(skel_.leaves, refined);
+
+    // 缓存树冠中心与半径：供球面法线/冠心 AO 与风场暴露度复用，避免每帧重复遍历全部叶位
+    crownCenter_   = skel_.center();
+    crownRadius_   = std::max(skel_.radius() * 0.65f, 0.5f);
+    crownRadiusXZ_ = 0.5f;
+    if (!skel_.leaves.empty()) {
+        glm::vec3 sum(0.0f);
+        for (const auto& s : skel_.leaves) sum += s.position;
+        crownCenter_ = sum / (float)skel_.leaves.size();
+        float max3D = 0.5f, maxXZ = 0.5f;
+        for (const auto& s : skel_.leaves) {
+            max3D = std::max(max3D, glm::length(s.position - crownCenter_));
+            maxXZ = std::max(maxXZ, glm::length(glm::vec2(s.position.x, s.position.z)));
+        }
+        crownRadius_   = max3D;
+        crownRadiusXZ_ = maxXZ;
+    }
 }
 
 // ---------------------------------------------------------------------------

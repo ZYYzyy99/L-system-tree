@@ -4,6 +4,7 @@ in vec3 vNormal;
 in vec2 vUV;
 in vec4 vLightSpacePos;
 in float vThreshold;
+in float vCrownAO;
 out vec4 FragColor;
 
 uniform sampler2D uTexA;
@@ -102,16 +103,16 @@ void main() {
     float viewWeight   = mix(0.22, 1.0, pow(throughView, 1.5));
     float transmission = min(uTransmission * pow(backlit, 1.6) * viewWeight, uTransmissionMax);
 
-    vec3 ambient = mix(uGroundAmbient, uSkyAmbient, N.y * 0.5 + 0.5) * albedo;
-    vec3 diffuse = albedo * uLightColor * wrapped * shadow;
+    vec3 ambient = mix(uGroundAmbient, uSkyAmbient, N.y * 0.5 + 0.5) * albedo * vCrownAO;
+    vec3 diffuse = albedo * uLightColor * wrapped * shadow * mix(0.66, 1.0, vCrownAO);
     // 透射色 = 叶色 × 季节乘子：保留叶脉/纹理，而不是直接换成纯黄绿
     vec3 transTint = clamp(albedo * uTransmissionColor, 0.0, 1.6);
-    vec3 sss = transTint * uLightColor * transmission * shadow;
+    vec3 sss = transTint * uLightColor * transmission * shadow * mix(0.55, 1.0, vCrownAO);
 
-    // 蜡质层：低强度、视角相关的高光，受阴影抑制（阴影中的叶子不应有亮点）
+    // 蜡质层：低强度、视角相关的高光，受阴影与冠心遮蔽抑制
     vec3 H = normalize(L + V);
     float spec = pow(max(dot(N, H), 0.0), 64.0) * 0.045
-               * shadow * smoothstep(0.0, 0.25, ndl);
+               * shadow * smoothstep(0.0, 0.25, ndl) * vCrownAO;
 
     vec3 color = ambient + diffuse + sss + uLightColor * spec;
 

@@ -98,11 +98,11 @@ bool WindowsApp::init(const char* title, int width, int height, bool visible) {
     if (!sakuraShader_.loadFromFile(assetPath("shaders/sakura.vert"), assetPath("shaders/sakura.frag"), "sakura")) return false;
     sakura_.init();
 
-    // 四季各一套树皮 / 树皮法线 / 叶子贴图
+    // 四季各一套树皮 / 树皮法线 / 512px 复合多叶小枝贴图
     for (int i = 0; i < 4; ++i) {
         if (!barkTex_[i].create2D(512, 512, toRGBA(proc::bark(512, i)), true, Texture::Wrap::Repeat)) return false;
         if (!barkNormalTex_[i].create2D(512, 512, toRGBA(proc::barkNormal(512, i)), true, Texture::Wrap::Repeat)) return false;
-        if (!leafTex_[i].create2D(256, 256, proc::leaf(256, i), true, Texture::Wrap::ClampToEdge)) return false;
+        if (!leafTex_[i].create2D(512, 512, proc::leaf(512, i), true, Texture::Wrap::ClampToEdge)) return false;
     }
 
     constexpr int side = 128;
@@ -466,7 +466,6 @@ bool WindowsApp::captureLighting(const std::string& directory) {
     const glm::vec3 center = tree_.center();
     const float height = tree_.height();
     const float radius = tree_.radius();
-    const float sunAzimuth = std::atan2(kSunDir.x, kSunDir.z);
 
     auto orbitEye = [](const glm::vec3& target, float yawDeg, float pitchDeg, float distance) {
         const float yaw = glm::radians(yawDeg);
@@ -476,14 +475,8 @@ bool WindowsApp::captureLighting(const std::string& directory) {
         return target + dir * distance;
     };
 
-    // 太阳入画：相机抬到树冠以上朝太阳看。太阳仰角固定约 51°，
-    // 贴地仰拍时树冠会挡住日轮；这里用略高的机位，让树在画面下方、日轮在上方。
     const float sunEyeY = std::max(2.8f, height * 0.55f);
     const glm::vec3 sunTarget(0.0f, height * 1.55f, 0.0f);
-    const float sunWideDistance = (sunTarget.y - sunEyeY) / std::max(kSunDir.y, 0.2f);
-
-    // 逆光叶片：低机位仰看树冠，让阳光从叶背透过来；保持能看到天空缝隙的距离，
-    // 而不是把相机塞进树冠内部。
     const glm::vec3 leafTarget(0.0f, height * 0.85f, 0.0f);
     const float leafDistance = std::max(3.2f, radius * 2.0f);
 
@@ -493,12 +486,16 @@ bool WindowsApp::captureLighting(const std::string& directory) {
         glm::vec3 eye;
         float fov;
     };
-    const Shot shots[] = {
-        {"sun-wide",     sunTarget, sunTarget - kSunDir * sunWideDistance, 45.0f},
-        {"shade-wide",   center,    orbitEye(center, glm::degrees(sunAzimuth), 12.0f, radius * 3.0f), 45.0f},
-        {"leaf-backlit", leafTarget, leafTarget - kSunDir * leafDistance, 50.0f},
-        {"ground",       glm::vec3(0.0f, 0.55f, 0.0f),
-                         orbitEye(glm::vec3(0.0f, 0.55f, 0.0f), 25.0f, 2.0f, std::max(3.0f, radius * 1.45f)), 45.0f},
+    auto buildShots = [&](const glm::vec3& sunDir) {
+        const float sunAzimuth = std::atan2(sunDir.x, sunDir.z);
+        const float sunWideDistance = (sunTarget.y - sunEyeY) / std::max(sunDir.y, 0.2f);
+        return std::array<Shot, 4>{{
+            {"sun-wide",     sunTarget, sunTarget - sunDir * sunWideDistance, 45.0f},
+            {"shade-wide",   center,    orbitEye(center, glm::degrees(sunAzimuth), 12.0f, radius * 3.0f), 45.0f},
+            {"leaf-backlit", leafTarget, leafTarget - sunDir * leafDistance, 50.0f},
+            {"ground",       glm::vec3(0.0f, 0.55f, 0.0f),
+                             orbitEye(glm::vec3(0.0f, 0.55f, 0.0f), 25.0f, 2.0f, std::max(3.0f, radius * 1.45f)), 45.0f},
+        }};
     };
 
     auto setCamera = [&](const Shot& shot) {
@@ -567,6 +564,7 @@ bool WindowsApp::captureLighting(const std::string& directory) {
     const char* seasons[] = {"spring", "summer", "autumn", "winter"};
     for (int si = 0; si < 4; ++si) {
         season_.setPhase((float)si);
+        const auto shots = buildShots(seasonLook(si).sunDir);
         for (const Shot& shot : shots) {
             setCamera(shot);
             const std::string name = std::string(shot.name) + "-" + seasons[si] + ".png";
@@ -654,7 +652,7 @@ void WindowsApp::handleInput(float) {
 // ---------------------------------------------------------------------------
 void WindowsApp::applyLighting(const Shader& sh, const SeasonLook& look, const glm::mat4& lightMat) const {
     sh.set("uCameraPos", camera_.position());
-    sh.set("uLightDir", kSunDir);
+    sh.set("uLightDir", look.sunDir);
     sh.set("uLightColor", look.sunColor * look.sunIntensity);
     sh.set("uSkyAmbient", look.skyAmbient);
     sh.set("uGroundAmbient", look.groundAmbient);
@@ -705,10 +703,6 @@ void WindowsApp::shadowPass(const glm::mat4& lightMat, const SeasonLook& look, i
     depthShader_.set("uTime", windTime_);
     depthShader_.set("uTreeHeight", tree_.height());
 
-    // 树冠半径 = 叶位离树干轴的最大距离（逐叶摇晃「内/外」分界基准）
-    float crownR = 0.0f;
-    for (const auto& s : tree_.leafSites())
-        crownR = std::max(crownR, glm::length(glm::vec2(s.position.x, s.position.z)));
     tree_.drawTrunk();
 
     // 环境点缀：石头和灌木均用实际网格投影
@@ -736,7 +730,7 @@ void WindowsApp::shadowPass(const glm::mat4& lightMat, const SeasonLook& look, i
     depthLeafShader_.set("uWindSpeed", windSpeed_);
     depthLeafShader_.set("uTime", windTime_);
     depthLeafShader_.set("uTreeHeight", tree_.height());
-    depthLeafShader_.set("uCrownRadius", crownR);
+    depthLeafShader_.set("uCrownRadius", tree_.crownRadiusXZ());
     depthLeafShader_.set("uTexture", 0);
     depthLeafShader_.set("uAlphaCutoff", 0.5f);
     depthLeafShader_.set("uLeafDensity", look.leafDensity);
@@ -882,7 +876,7 @@ void WindowsApp::render() {
     float shadowExtent = tree_.radius() * 3.0f + 2.0f;
     if (decorEnabled_ && !decor_.empty())
         shadowExtent = std::max(shadowExtent, decorParams_.radius + 2.5f);
-    const glm::mat4 lightMat = shadow_.lightMatrix(tree_.center(), shadowExtent, kSunDir);
+    const glm::mat4 lightMat = shadow_.lightMatrix(tree_.center(), shadowExtent, look.sunDir);
 
     if (shadows_) shadowPass(lightMat, look, iA);
 
@@ -995,11 +989,9 @@ void WindowsApp::render() {
         leafShader_.set("uWindSpeed", windSpeed_);
         leafShader_.set("uTime", windTime_);
         leafShader_.set("uTreeHeight", tree_.height());
-        // 树冠半径（render 与 shadowPass 是两个函数，各算一份）
-        float crownR2 = 0.0f;
-        for (const auto& s : tree_.leafSites())
-            crownR2 = std::max(crownR2, glm::length(glm::vec2(s.position.x, s.position.z)));
-        leafShader_.set("uCrownRadius", crownR2);
+        leafShader_.set("uCrownRadius", tree_.crownRadiusXZ());
+        leafShader_.set("uCrownCenter", tree_.crownCenter());
+        leafShader_.set("uCrownSphereRadius", tree_.crownRadius());
         leafTex_[iA].bind(0);
         leafTex_[iB].bind(1);
 
@@ -1036,7 +1028,7 @@ void WindowsApp::render() {
     applyLighting(skyShader_, look, lightMat);
     skyShader_.set("uTint", look.skyTint);
     skyShader_.set("uExposure", kSkyExposure);
-    skyShader_.set("uSunDir", kSunDir);
+    skyShader_.set("uSunDir", look.sunDir);
     skyShader_.set("uSunColor", look.sunColor);
     skyShader_.set("uSunSize", 0.65f);
     skyShader_.set("uSunIntensity", 1.0f);

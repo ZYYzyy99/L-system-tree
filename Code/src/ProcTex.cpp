@@ -150,73 +150,160 @@ std::vector<unsigned char> barkNormal(int size, int variant) {
 }
 
 // ---------------------------------------------------------------------------
+// 复合多叶小枝卡片（5 片自然锯齿阔叶 + 细枝柄）：
+//   - 单张卡片包含 5 片大小/朝向/明暗错落的阔叶，不增加顶点数即可让树冠密度提升数倍
+//   - 透明背景预填充季节基础叶色（alpha=0），彻底消除 mipmap 边缘黑边
+//   - 顶生主叶覆盖 (0.5, 0.5) 中心区，保证灌木着色器对贴图中心的叶色采样依旧饱满
 std::vector<unsigned char> leaf(int size, int variant) {
     std::vector<unsigned char> tex((size_t)size * size * 4, 0);
     const int vi = ((variant % 4) + 4) % 4;
     const int seed = 91 + vi * 37;
 
-    // 春嫩绿 / 夏深绿 / 秋橙红 / 冬枯褐
-    static const float kBase[4][3] = {{0.44f,0.70f,0.26f}, {0.22f,0.50f,0.16f},
-                                      {0.86f,0.42f,0.10f}, {0.55f,0.34f,0.18f}};
+    // 春嫩绿 / 夏深绿 / 秋橙红金 / 冬枯褐
+    static const float kBase[4][3] = {{0.42f, 0.68f, 0.24f}, {0.20f, 0.48f, 0.14f},
+                                      {0.84f, 0.42f, 0.09f}, {0.52f, 0.32f, 0.16f}};
+    static const float kStem[4][3] = {{0.30f, 0.36f, 0.16f}, {0.22f, 0.28f, 0.12f},
+                                      {0.38f, 0.22f, 0.10f}, {0.30f, 0.22f, 0.14f}};
 
-    // 掌状叶的 5 个裂片：0°（正上）、±58°、±116°
-    const float kLobeAng[5]  = {0.0f, 1.012f, -1.012f, 2.024f, -2.024f};
-    const float kLobeLen[5]  = {1.00f, 0.92f, 0.92f, 0.72f, 0.72f};
+    // 预填透明背景的 RGB 为季节叶色，防止三线性过滤与 mipmap 产生黑边
+    const unsigned char padR = (unsigned char)(std::clamp(kBase[vi][0] * 0.88f, 0.0f, 1.0f) * 255.0f);
+    const unsigned char padG = (unsigned char)(std::clamp(kBase[vi][1] * 0.88f, 0.0f, 1.0f) * 255.0f);
+    const unsigned char padB = (unsigned char)(std::clamp(kBase[vi][2] * 0.88f, 0.0f, 1.0f) * 255.0f);
+    for (size_t i = 0; i < (size_t)size * size; ++i) {
+        tex[i * 4 + 0] = padR;
+        tex[i * 4 + 1] = padG;
+        tex[i * 4 + 2] = padB;
+        tex[i * 4 + 3] = 0;
+    }
+
+    struct Leaflet {
+        float bx, by;     // 叶基坐标（nx, ny ∈ [-1, 1]）
+        float angleRad;   // 朝向角（0 = +ny 正上，正=右偏，负=左偏）
+        float length;     // 叶片长度
+        float halfWidth;  // 叶片最大半宽
+        float shade;      // 逐叶明暗与微色差（打破单调）
+        float warmShift;  // 暖色偏移
+        int   lseed;
+    };
+    const Leaflet leaflets[5] = {
+        {-0.03f, -0.52f, -1.10f, 0.68f, 0.24f, 0.84f, -0.04f, seed + 11},
+        { 0.03f, -0.45f,  1.06f, 0.70f, 0.25f, 0.90f,  0.02f, seed + 23},
+        {-0.03f, -0.10f, -0.78f, 0.84f, 0.29f, 0.97f, -0.02f, seed + 37},
+        { 0.03f, -0.04f,  0.74f, 0.82f, 0.28f, 1.05f,  0.04f, seed + 53},
+        { 0.00f, -0.14f,  0.03f, 1.06f, 0.34f, 1.09f,  0.03f, seed + 71},  // 顶生主叶覆盖中央
+    };
+
+    const float aa = 2.6f / (float)size;   // 约 1.3 像素柔和抗锯齿
 
     for (int y = 0; y < size; ++y) {
         for (int x = 0; x < size; ++x) {
             const float nx = ((float)x + 0.5f) / size * 2.0f - 1.0f;
-            const float ny = ((float)y + 0.5f) / size * 2.0f - 1.0f - 0.08f; // 叶基略低
+            const float ny = ((float)y + 0.5f) / size * 2.0f - 1.0f;
 
-            const float ang = std::atan2(nx, ny);      // 0 = 正上方
-            const float rad = std::sqrt(nx * nx + ny * ny);
+            float outR = kBase[vi][0] * 0.88f;
+            float outG = kBase[vi][1] * 0.88f;
+            float outB = kBase[vi][2] * 0.88f;
+            float outA = 0.0f;
 
-            // 裂片叠加：每个裂片是一个高斯"花瓣"，取得最大值形成深锯齿
-            float prof = 0.0f;
-            for (int i = 0; i < 5; ++i) {
-                float d = std::fabs(ang - kLobeAng[i]);
-                d = std::min(d, 6.2831853f - d);
-                prof = std::max(prof, kLobeLen[i] * std::exp(-(d * d) / (2.0f * 0.255f * 0.255f)));
-            }
-            const float R = 0.30f + 0.66f * prof;      // 叶心圆盘 + 裂片
-
-            // 边缘 1.5 像素抗锯齿
-            const float edge = rad - R;
-            if (edge > 0.012f) continue;
-            const float alpha = std::clamp((0.012f - edge) / 0.012f, 0.0f, 1.0f);
-            if (alpha <= 0.0f) continue;
-
-            // 叶脉：沿 5 个裂片方向的深色细线
-            float vein = 0.0f;
-            for (int i = 0; i < 5; ++i) {
-                float d = std::fabs(ang - kLobeAng[i]);
-                d = std::min(d, 6.2831853f - d);
-                vein = std::max(vein, std::exp(-d * 12.0f) * std::clamp(rad * 1.4f, 0.0f, 1.0f));
+            // ① 中心小枝柄（从底部 y=-0.95 延伸至 y=+0.15）
+            if (ny >= -0.95f && ny <= 0.16f) {
+                const float stemT = std::clamp((ny + 0.95f) / 1.11f, 0.0f, 1.0f);
+                const float stemX = 0.022f * std::sin(ny * 3.8f);
+                const float stemHalfW = 0.024f * (1.0f - 0.55f * stemT);
+                const float sd = std::fabs(nx - stemX) - stemHalfW;
+                if (sd < aa) {
+                    const float sa = std::clamp((aa - sd) / (2.0f * aa), 0.0f, 1.0f);
+                    const float shade = 0.82f + 0.22f * (1.0f - std::fabs(nx - stemX) / std::max(stemHalfW, 1e-4f));
+                    outR = kStem[vi][0] * shade;
+                    outG = kStem[vi][1] * shade;
+                    outB = kStem[vi][2] * shade;
+                    outA = sa;
+                }
             }
 
-            const float mottle = tileFbm(nx * 3.0f + 4.0f, ny * 3.0f + 4.0f, 4, 3, seed);
-            const float shade  = 0.80f + 0.40f * mottle;
-            // 叶基深、叶尖亮：模拟真实叶片厚薄不均带来的明暗
-            const float baseToTip = std::clamp((ny + 0.85f) * 0.85f, 0.0f, 1.0f);
-            const float leafShade = 0.80f + 0.30f * baseToTip;
-            float r = kBase[vi][0] * shade * leafShade;
-            float g = kBase[vi][1] * shade * leafShade;
-            float b = kBase[vi][2] * shade * leafShade;
+            // ② 5 片自然锯齿阔叶（按由下到上顺序叠绘，交叠处带柔和遮蔽）
+            for (int li = 0; li < 5; ++li) {
+                const Leaflet& lf = leaflets[li];
+                const float dx = nx - lf.bx;
+                const float dy = ny - lf.by;
+                const float ca = std::cos(lf.angleRad);
+                const float sa = std::sin(lf.angleRad);
+                // 旋转至叶片局部坐标：along ∈ [0, length]（叶柄→叶尖），across 垂直于主脉
+                const float along  =  dx * sa + dy * ca;
+                const float across =  dx * ca - dy * sa;
+                const float t = along / lf.length;
+                if (t < -0.05f || t > 1.05f) continue;
 
-            // 叶脉压暗一点，边缘略亮
-            const float rim = std::clamp(rad / std::max(R, 0.001f), 0.0f, 1.0f);
-            r *= 1.0f - 0.35f * vein;
-            g *= 1.0f - 0.30f * vein;
-            b *= 1.0f - 0.35f * vein;
-            r *= 0.9f + 0.2f * rim;
-            g *= 0.9f + 0.2f * rim;
-            b *= 0.9f + 0.2f * rim;
+                // 细叶柄连接小枝
+                if (t < 0.08f && t >= -0.04f) {
+                    const float pw = 0.014f;
+                    const float pd = std::fabs(across) - pw;
+                    if (pd < aa) {
+                        const float pa = std::clamp((aa - pd) / (2.0f * aa), 0.0f, 1.0f);
+                        outR = outR * (1.0f - pa) + kStem[vi][0] * 0.95f * pa;
+                        outG = outG * (1.0f - pa) + kStem[vi][1] * 0.95f * pa;
+                        outB = outB * (1.0f - pa) + kStem[vi][2] * 0.95f * pa;
+                        outA = std::max(outA, pa);
+                    }
+                }
+                if (t <= 0.0f || t >= 1.0f) continue;
+
+                // 阔叶轮廓：肩部圆润、叶尖自然收尖 + 边缘细锯齿
+                const float sinShape = std::sin(3.14159265f * std::pow(t, 0.76f));
+                const float serration = 1.0f + 0.055f * std::sin(t * 26.0f + (float)li * 1.1f) * sinShape;
+                const float maxW = lf.halfWidth * std::pow(std::max(sinShape, 0.0f), 0.72f) * serration;
+                const float edgeDist = std::fabs(across) - maxW;
+
+                // 重叠暗影：上层叶片对已绘制的下层叶片投出微弱接触暗边
+                if (outA > 0.01f && edgeDist < 0.035f && edgeDist > 0.0f) {
+                    const float dropAO = 1.0f - 0.22f * (1.0f - edgeDist / 0.035f);
+                    outR *= dropAO;
+                    outG *= dropAO;
+                    outB *= dropAO;
+                }
+                if (edgeDist >= aa) continue;
+
+                const float la = std::clamp((aa - edgeDist) / (2.0f * aa), 0.0f, 1.0f);
+                const float uCross = std::fabs(across) / std::max(maxW, 1e-4f);
+
+                // 主脉 + 羽状侧脉
+                const float midrib = std::exp(-std::fabs(across) * 32.0f) * (1.0f - 0.55f * t);
+                const float chevPhase = (t - uCross * 0.28f) * 6.5f;
+                const float chevDist = std::fabs(chevPhase - std::floor(chevPhase) - 0.5f);
+                const float latVein = std::exp(-chevDist * 22.0f)
+                                    * (1.0f - smoothStep(std::clamp((uCross - 0.85f) / 0.15f, 0.0f, 1.0f)))
+                                    * smoothStep(std::clamp(t / 0.15f, 0.0f, 1.0f)) * 0.45f;
+                const float vein = std::min(midrib + latVein, 1.0f);
+
+                // 叶面质感：有机斑驳 + 叶基深叶尖亮 + 主脉左右微立体折面明暗
+                const float mottle = tileFbm(nx * 3.5f + 4.0f, ny * 3.5f + 4.0f, 4, 3, lf.lseed);
+                const float foldShade = (across >= 0.0f) ? 1.04f : 0.94f;
+                const float tipLight = 0.84f + 0.26f * t;
+                const float shade = lf.shade * foldShade * tipLight * (0.86f + 0.28f * mottle);
+
+                float r = kBase[vi][0] * shade * (1.0f + lf.warmShift);
+                float g = kBase[vi][1] * shade * (1.0f + 0.4f * lf.warmShift);
+                float b = kBase[vi][2] * shade * (1.0f - lf.warmShift);
+
+                // 叶脉略深（或偏黄绿），叶缘略透亮
+                r *= 1.0f - 0.26f * vein;
+                g *= 1.0f - 0.20f * vein;
+                b *= 1.0f - 0.28f * vein;
+                const float rim = 0.94f + 0.14f * uCross;
+                r *= rim; g *= rim; b *= rim;
+
+                // 叠绘到当前像素
+                outR = outR * (1.0f - la) + r * la;
+                outG = outG * (1.0f - la) + g * la;
+                outB = outB * (1.0f - la) + b * la;
+                outA = outA + la * (1.0f - outA);
+            }
 
             const size_t p = ((size_t)y * size + x) * 4;
-            tex[p + 0] = (unsigned char)(std::clamp(r, 0.0f, 1.0f) * 255.0f);
-            tex[p + 1] = (unsigned char)(std::clamp(g, 0.0f, 1.0f) * 255.0f);
-            tex[p + 2] = (unsigned char)(std::clamp(b, 0.0f, 1.0f) * 255.0f);
-            tex[p + 3] = (unsigned char)(alpha * 255.0f);
+            tex[p + 0] = (unsigned char)(std::clamp(outR, 0.0f, 1.0f) * 255.0f);
+            tex[p + 1] = (unsigned char)(std::clamp(outG, 0.0f, 1.0f) * 255.0f);
+            tex[p + 2] = (unsigned char)(std::clamp(outB, 0.0f, 1.0f) * 255.0f);
+            tex[p + 3] = (unsigned char)(std::clamp(outA, 0.0f, 1.0f) * 255.0f);
         }
     }
     return tex;

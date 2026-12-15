@@ -22,6 +22,9 @@ public:
     glm::vec3 center() const { return skel_.center(); }
     float radius() const { return skel_.radius(); }
     float height() const { return skel_.boundsMax.y; }   // 树顶高度（风摆幅按高度衰减用）
+    glm::vec3 crownCenter() const { return crownCenter_; }
+    float crownRadius() const { return crownRadius_; }
+    float crownRadiusXZ() const { return crownRadiusXZ_; }
     const std::string& grammar() const { return grammar_; }
 
 private:
@@ -32,5 +35,8 @@ private:
     Skeleton  skel_;
     Mesh      trunkMesh_;
     Mesh      leafMesh_;
+    glm::vec3 crownCenter_{0.0f, 2.0f, 0.0f};
+    float     crownRadius_   = 1.0f;
+    float     crownRadiusXZ_ = 1.0f;
     std::string grammar_;
 };

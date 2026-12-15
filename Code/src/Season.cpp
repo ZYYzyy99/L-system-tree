@@ -16,6 +16,7 @@ SeasonLook seasonLook(int index) {
         l.groundAmbient = glm::vec3(0.30f, 0.30f, 0.25f);
         l.transmissionColor = glm::vec3(1.10f, 1.25f, 0.55f);
         l.fogColor = glm::vec3(0.78f, 0.85f, 0.92f);
+        l.sunDir = glm::normalize(glm::vec3(0.56f, 0.72f, 0.40f));   // 春日柔光（约 46° 仰角）
         l.leafDensity = 0.55f;
         l.sunIntensity = 1.38f;
         break;
@@ -30,6 +31,7 @@ SeasonLook seasonLook(int index) {
         l.groundAmbient = glm::vec3(0.28f, 0.30f, 0.24f);
         l.transmissionColor = glm::vec3(1.05f, 1.30f, 0.55f);
         l.fogColor = glm::vec3(0.74f, 0.84f, 0.94f);
+        l.sunDir = glm::normalize(glm::vec3(0.46f, 0.82f, 0.34f));   // 夏日高阳（约 55° 仰角）
         l.leafDensity = 1.00f;
         l.sunIntensity = 1.52f;
         break;
@@ -44,6 +46,7 @@ SeasonLook seasonLook(int index) {
         l.groundAmbient = glm::vec3(0.38f, 0.32f, 0.24f);
         l.transmissionColor = glm::vec3(1.45f, 0.85f, 0.40f);
         l.fogColor = glm::vec3(0.84f, 0.79f, 0.72f);
+        l.sunDir = glm::normalize(glm::vec3(0.75f, 0.46f, 0.46f));   // 秋日低斜金阳（约 27° 仰角，拉出长影与叶背透射）
         l.leafDensity = 0.45f;
         l.sunIntensity = 1.57f;
         break;
@@ -58,6 +61,7 @@ SeasonLook seasonLook(int index) {
         l.groundAmbient = glm::vec3(0.35f, 0.38f, 0.41f); // 雪地反弹：冷亮灰白
         l.transmissionColor = glm::vec3(0.80f, 0.90f, 0.70f);
         l.fogColor = glm::vec3(0.82f, 0.86f, 0.93f);
+        l.sunDir = glm::normalize(glm::vec3(0.70f, 0.40f, 0.59f));   // 冬日低冷暖阳（约 24° 仰角，雪面冷蓝长影）
         l.leafDensity = 0.0f;
         l.sunIntensity = 1.22f;
         break;
@@ -78,6 +82,7 @@ SeasonLook blendLook(const SeasonLook& a, const SeasonLook& b, float t) {
     r.groundAmbient = glm::mix(a.groundAmbient, b.groundAmbient, t);
     r.transmissionColor = glm::mix(a.transmissionColor, b.transmissionColor, t);
     r.fogColor     = glm::mix(a.fogColor, b.fogColor, t);
+    r.sunDir       = glm::normalize(glm::mix(a.sunDir, b.sunDir, t));
     r.leafDensity  = glm::mix(a.leafDensity, b.leafDensity, t);
     r.sunIntensity = glm::mix(a.sunIntensity, b.sunIntensity, t);
     return r;
