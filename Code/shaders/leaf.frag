@@ -31,6 +31,7 @@ uniform vec3  uTransmissionColor; // 透射颜色乘子：按季节偏黄绿/秋
 uniform float uTransmissionMax;   // 透射上限，避免整片叶子发光
 uniform float uColorJitter;    // 单片叶子的色相抖动幅度（0~1）
 uniform float uExposure;       // 曝光参数，色彩分级用
+uniform float uWetness;        // 雨天湿润反光 0~1
 
 // ---- ACES 电影级色调映射 ----
 vec3 tonemapACES(vec3 x) {
@@ -108,12 +109,14 @@ void main() {
     vec3 transTint = clamp(albedo * uTransmissionColor, 0.0, 1.6);
     vec3 sss = transTint * uLightColor * transmission * shadow * mix(0.55, 1.0, vCrownAO);
 
-    // 蜡质层：低强度、视角相关的高光，受阴影与冠心遮蔽抑制
+    // 蜡质层：雨天水膜增强叶片湿润高光与菲涅尔天光泛白
     vec3 H = normalize(L + V);
-    float spec = pow(max(dot(N, H), 0.0), 64.0) * 0.045
+    float wetSpec = mix(0.045, 0.18, uWetness);
+    float spec = pow(max(dot(N, H), 0.0), mix(64.0, 96.0, uWetness)) * wetSpec
                * shadow * smoothstep(0.0, 0.25, ndl) * vCrownAO;
+    float wetFresnel = pow(1.0 - max(dot(N, V), 0.0), 4.0) * uWetness * 0.12 * vCrownAO;
 
-    vec3 color = ambient + diffuse + sss + uLightColor * spec;
+    vec3 color = ambient + diffuse + sss + uLightColor * spec + uSkyAmbient * wetFresnel * 2.0;
 
     // 色彩分级：曝光 -> ACES -> gamma -> 饱和度恢复
     // 曝光：由 WindowsApp::applyLighting 通过 uExposure 提供（当前 0.62）

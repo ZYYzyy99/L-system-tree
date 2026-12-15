@@ -31,6 +31,8 @@ uniform float uDirtAmount;       // 秋季泥土化程度 0~1（树干绘制时�
 uniform vec3  uDirtColor;        // 裸土颜色
 uniform float uAutumnAmount;     // 纯秋季权重 0~1（驱动枯草调色与树下落叶地毯）
 uniform float uCrownGroundRadius;// 树冠投影半径（米），控制树下落叶地毯范围
+uniform float uWetness;          // 雨天表面湿润度 0~1（水洼、涟漪、深湿色、湿润反光）
+uniform float uRainTime;         // 驱动水洼雨滴同心波纹的时间戳
 
 uniform sampler2D uNormalMapA; // 树皮法线贴图（季节 A）
 uniform sampler2D uNormalMapB; // 树皮法线贴图（季节 B）
@@ -265,12 +267,17 @@ void main() {
             albedo = mix(albedo, leafCol, clamp(litterMask * 0.90, 0.0, 0.90));
         }
 
-        // 冬天：雪盖在最上层（覆盖土壤圈与秋季落叶，符合现实）
+    // 冬天：雪盖在最上层（覆盖土壤圈与秋季落叶，符合现实）
+        float snowMask = 0.0;
         if (uSnowAmount > 0.001) {
             float nSnow = nBig * 0.55 + nFine * 0.45 + 0.06;
-            float snowMask = coverMask(uSnowAmount, nSnow);
+            snowMask = coverMask(uSnowAmount, nSnow);
             vec3 snowy = uSnowColor * (0.93 + 0.10 * nFine);
             albedo = mix(albedo, snowy, snowMask);
+        }
+        // 雨天地面吸湿变深（非雪地）
+        if (uWetness > 0.001) {
+            albedo *= mix(1.0, 0.56, uWetness * (1.0 - snowMask));
         }
     } else if (uSnowAmount > 0.001) {
         // 树干 / 树枝 / 板根冬季顶面挂雪：只落在朝上的枝面与根脊顶部，底面保留深冷树皮
@@ -280,22 +287,86 @@ void main() {
         vec3 barkSnow = uSnowColor * (0.94 + 0.08 * snowPatch);
         albedo = mix(albedo, barkSnow, barkSnowMask * 0.92);
     }
+    if (uUseNormalMap == 1 && uWetness > 0.001) {
+        // 雨打树皮：多孔树皮吸水后明显变深
+        albedo *= mix(1.0, 0.54, uWetness * (1.0 - barkSnowMask));
+    }
 
     vec3 N = normalize(appliedNormal(vNormal));
     vec3 L = normalize(uLightDir);
     vec3 V = normalize(uCameraPos - vWorldPos);
-    vec3 H = normalize(L + V);
 
+    // 雨天地表水洼 + 动态雨滴波纹法线（低洼平缓区局部积水，保留周围深润湿土与草地）
+    float puddle = 0.0;
+    float rippleGlint = 0.0;
+    if (uUseNormalMap == 0 && uWetness > 0.01 && uSnowAmount < 0.5) {
+        float flatSlope = smoothstep(0.962, 0.994, normalize(vNormal).y);
+        float rootClear = smoothstep(0.75, 1.95, dRoot);
+        float puddleField = fbm2(wp * 0.34 + vec2(2.3, 7.1));
+        float lowBias = smoothstep(0.45, -0.55, vWorldPos.y);
+        puddle = flatSlope * rootClear
+               * smoothstep(0.51, 0.61, puddleField + 0.08 * lowBias)
+               * uWetness * (1.0 - uSnowAmount);
+        if (puddle > 0.01) {
+            // 积水坑底比普通湿土更暗，增强水洼深邃感
+            albedo *= mix(1.0, 0.52, puddle);
+            // 水洼水面平滑归向世界 +Y，并叠加 2 层动态雨滴扩散同心波纹
+            vec2 rip = vec2(0.0);
+            for (int rIdx = 0; rIdx < 2; ++rIdx) {
+                float sc = (rIdx == 0) ? 1.90 : 3.35;
+                vec2 rp = wp * sc + vec2(float(rIdx) * 13.7, float(rIdx) * 5.3);
+                vec2 cell = floor(rp);
+                vec2 f = fract(rp);
+                float h1 = hash21(cell);
+                float h2 = hash21(cell + 19.3);
+                vec2 center = vec2(0.22 + 0.56 * h1, 0.22 + 0.56 * h2);
+                vec2 diff = f - center;
+                float dist = length(diff);
+                float phase = fract(uRainTime * (1.05 + 0.45 * h1) + h2 * 7.0);
+                float ringPos = phase * 0.46;
+                float env = exp(-pow((dist - ringPos) * 20.0, 2.0)) * (1.0 - phase) * smoothstep(0.0, 0.08, phase);
+                float wave = cos((dist - ringPos) * 58.0) * env;
+                rip += (diff / max(dist, 1e-4)) * wave;
+                rippleGlint += abs(wave);
+            }
+            vec3 waterN = normalize(vec3(rip.x * 0.28, 1.0, rip.y * 0.28));
+            N = normalize(mix(N, waterN, puddle * 0.94));
+        }
+    }
+
+    vec3 H = normalize(L + V);
     float ndl    = max(dot(N, L), 0.0);
     float shadow = shadowFactor(N);
 
     vec3 ambient = mix(uGroundAmbient, uSkyAmbient, N.y * 0.5 + 0.5) * albedo;
     vec3 diffuse = albedo * uLightColor * ndl * shadow;
-    float specBase = (uUseNormalMap == 1) ? 0.065 : 0.08;
-    float spec   = pow(max(dot(N, H), 0.0), uShininess) * specBase * shadow * ndl;
-    spec *= (1.0 - soilMask) * (1.0 - barkSnowMask);
+
+    float shin = (uUseNormalMap == 1)
+               ? mix(uShininess, 82.0, uWetness)
+               : mix(mix(uShininess, 48.0, uWetness), 190.0, puddle);
+    float specBase = (uUseNormalMap == 1)
+                   ? mix(0.065, 0.28, uWetness)
+                   : mix(mix(0.08, 0.22, uWetness), 0.95, puddle);
+    float spec   = pow(max(dot(N, H), 0.0), shin) * specBase * shadow * ndl;
+    spec *= (1.0 - soilMask * (1.0 - uWetness)) * (1.0 - barkSnowMask);
 
     vec3 color = ambient + diffuse + uLightColor * spec;
+
+    // 湿润水膜菲涅尔天空反射：水洼按物理菲涅尔倒映天光与波纹高光，保留坑底深色湿土层次
+    if (uWetness > 0.01) {
+        float ndv = max(dot(N, V), 0.0);
+        float fresnel = 0.04 + 0.96 * pow(1.0 - ndv, 4.2);
+        vec3 skyReflBase = mix(uFogColor * 0.58, uSkyAmbient * 1.40 + uLightColor * 0.14, 0.48);
+        vec3 wetSkyRefl = skyReflBase * mix(0.50, 1.0, shadow);
+        if (uUseNormalMap == 0) {
+            float reflAmt = puddle * (0.14 + 0.72 * fresnel) + (1.0 - puddle) * uWetness * fresnel * 0.16;
+            color = mix(color, wetSkyRefl, clamp(reflAmt * (1.0 - uSnowAmount), 0.0, 0.80));
+            // 水洼雨滴涟漪的细微天光高光
+            color += skyReflBase * (rippleGlint * puddle * 0.28) * (1.0 - uSnowAmount);
+        } else {
+            color += skyReflBase * fresnel * 0.24 * uWetness * (1.0 - barkSnowMask);
+        }
+    }
 
 
     // 色彩分级：曝光 -> ACES -> gamma -> 饱和度恢复，让直出颜色接近照片

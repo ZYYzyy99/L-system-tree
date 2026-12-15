@@ -1,0 +1,8 @@
+{
+  "images": [
+    {"file": "rain-autumn-wide.png", "drops": 3825, "splashes": 437, "ms": 2.9141, "fps": 343.159},
+    {"file": "rain-ground-closeup.png", "drops": 3825, "splashes": 437, "ms": 2.3812, "fps": 419.956},
+    {"file": "rain-summer-wide.png", "drops": 3825, "splashes": 437, "ms": 3.7901, "fps": 263.845},
+    {"file": "rain-night.png", "drops": 3825, "splashes": 437, "ms": 3.2835, "fps": 304.553}
+  ]
+}

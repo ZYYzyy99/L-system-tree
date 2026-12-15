@@ -4,9 +4,10 @@
 
 struct FogSettings {
     bool enabled = true, seasonal = true, low = true, dynamic = true, godRays = true;
-    float volume = 0.85f, rayStrength = 0.85f;
+    bool rain = false;
+    float volume = 0.85f, rayStrength = 0.85f, rainIntensity = 0.78f;
     float density = 0.011f, height = 2.0f, range = 18.f, speed = 0.45f;
-    float strength(const SeasonCycle&, float snow, float time, float timeOfDay = 10.f) const;
+    float strength(const SeasonCycle&, float snow, float time, float timeOfDay = 10.f, float rainAmount = 0.f) const;
 };
 
 struct DayNightSettings {

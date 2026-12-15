@@ -27,6 +27,7 @@ uniform vec3  uFoliageColor;  // 叶片/苔藓基础色（随季节由 C++ 端�
 uniform float uDryness;       // 秋季枯萎 0~1：花瓣褪色、叶色转黄
 uniform float uSnowAmount;    // 冬季积雪 0~1：朝上的面挂雪
 uniform vec3  uSnowColor;
+uniform float uWetness;       // 雨天湿润反光 0~1
 
 // 灌木叶片复用树冠的程序化叶片贴图（RGBA，带 alpha），与树冠同一季节混合
 uniform sampler2D uTexA;
@@ -133,7 +134,9 @@ void main() {
         albedo *= mix(0.34, 1.0, pow(ao, 1.6));      // 底部/缝隙强压暗，石头才"坐得住"
         float snow = smoothstep(0.30, 0.85, N.y) * uSnowAmount;
         albedo = mix(albedo, uSnowColor, snow * 0.92);
-        shininess = 24.0; specStrength = 0.08;
+        albedo *= mix(1.0, 0.58, uWetness * (1.0 - snow));
+        shininess = mix(24.0, 96.0, uWetness);
+        specStrength = mix(0.08, 0.34, uWetness);
     } else if (uKind == 1) {
         float tag = vUV.y;
         if (tag < 1.0) {
@@ -190,6 +193,12 @@ void main() {
                + albedo * uLightColor * ndl * shadow
                + uLightColor * spec
                + albedo * uLightColor * back * transmission * (0.4 + 0.6 * shadow);
+
+    if (uWetness > 0.01 && uKind == 0) {
+        float fresnel = pow(1.0 - max(dot(N, V), 0.0), 4.0);
+        vec3 wetSkyRefl = mix(uFogColor, uSkyAmbient * 2.2, 0.5);
+        color += wetSkyRefl * fresnel * 0.28 * uWetness * (1.0 - uSnowAmount);
+    }
 
 
     // 色彩分级：曝光 -> ACES -> gamma -> 饱和度恢复

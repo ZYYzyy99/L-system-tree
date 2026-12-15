@@ -90,6 +90,8 @@ bool WindowsApp::init(const char* title, int width, int height, bool visible) {
     if (!depthShader_.loadFromFile(assetPath("shaders/depth.vert"), assetPath("shaders/depth.frag"), "depth")) return false;
     if (!depthLeafShader_.loadFromFile(assetPath("shaders/depth_leaf.vert"), assetPath("shaders/depth_leaf.frag"), "depth_leaf")) return false;
     if (!snowShader_.loadFromFile(assetPath("shaders/snow.vert"), assetPath("shaders/snow.frag"), "snow")) return false;
+    if (!rainShader_.loadFromFile(assetPath("shaders/rain.vert"), assetPath("shaders/rain.frag"), "rain")) return false;
+    if (!splashShader_.loadFromFile(assetPath("shaders/splash.vert"), assetPath("shaders/splash.frag"), "splash")) return false;
     if (!grassShader_.loadFromFile(assetPath("shaders/grass.vert"), assetPath("shaders/grass.frag"), "grass")) return false;
     if (!decorShader_.loadFromFile(assetPath("shaders/decor.vert"), assetPath("shaders/decor.frag"), "decor")) return false;
     if (!depthDecorShader_.loadFromFile(assetPath("shaders/depth_decor.vert"), assetPath("shaders/depth_decor.frag"), "depth_decor")) return false;
@@ -130,6 +132,7 @@ bool WindowsApp::init(const char* title, int width, int height, bool visible) {
         falling_.update(0.05f, windTime_, windSpeed_, kWindDir, terrainRelief_, 1.0f, 0.0f);
     }
     snow_.init(5000);                    // 降雪粒子（冬季才可见）
+    rain_.init(4500, 700);               // 降雨雨丝 + 地面水花涟漪
     buildDecor();                        // 环境点缀：石头/灌木/野花（先撒点，供草簇贴边生长）
     buildGrass();                        // 土壤圈 + 自然丛生草簇（固定种子，capture 可复现）
 
@@ -230,6 +233,19 @@ void WindowsApp::run() {
         // 降雪：强度跟随"冬季权重"，其它季节自动为 0
         snowIntensity_ = winterWeight();
         snow_.update(dt, snowIntensity_, windSpeed_, kWindDir, camera_.target);
+
+        // 降雨：非深雪时开启；表面湿润度随降雨渐湿、停雨渐干
+        const float snowMask = glm::smoothstep(0.12f, 0.80f, snowIntensity_);
+        rainEffective_ = (presentation_.fog.rain && snowMask < 0.65f)
+                       ? presentation_.fog.rainIntensity * (1.0f - snowMask)
+                       : 0.0f;
+        const float wetTarget = (rainEffective_ > 0.01f) ? glm::clamp(rainEffective_ * 1.15f, 0.0f, 1.0f) : 0.0f;
+        const float wetRate   = (wetTarget > wetness_) ? 0.30f : 0.12f;
+        if (wetness_ < wetTarget) wetness_ = std::min(wetTarget, wetness_ + wetRate * dt);
+        else                      wetness_ = std::max(wetTarget, wetness_ - wetRate * dt);
+        if (rainEffective_ > 0.001f || rain_.splashCount() > 0)
+            rain_.update(dt, rainEffective_, windSpeed_, kWindDir, camera_.target, terrainRelief_);
+
         render();
         ui_.endFrame();
         if (screenshot_) {
@@ -891,6 +907,89 @@ bool WindowsApp::captureLeafPile(const std::string& directory) {
     return true;
 }
 
+bool WindowsApp::captureRain(const std::string& directory) {
+    namespace fs = std::filesystem;
+    const fs::path folder(directory);
+    if (fs::exists(folder) && !fs::is_empty(folder)) {
+        std::fprintf(stderr, "[Capture] choose an empty output directory\n");
+        return false;
+    }
+    fs::create_directories(folder);
+
+    int w = 0, h = 0;
+    glfwGetFramebufferSize(window_, &w, &h);
+    presentation_.fog.enabled       = true;
+    presentation_.fog.rain          = true;
+    presentation_.fog.rainIntensity = 0.85f;
+    presentation_.fog.godRays       = false;   // 阴雨天关闭直晒光柱
+    presentation_.dayNight.autoCycle = false;
+    windSpeed_ = 3.2f;                         // 伴风斜雨
+    rainEffective_ = 0.85f;
+    wetness_ = 0.95f;
+
+    std::ofstream record(folder / "capture.json");
+    record << "{\n  \"images\": [\n";
+    bool first = true;
+
+    struct RainShot {
+        const char* file;
+        float seasonPhase;
+        float hour;
+        float yaw, pitch, distScale;
+        glm::vec3 target;
+    };
+    const glm::vec3 c = tree_.center();
+    const float r = tree_.radius();
+    const RainShot shots[] = {
+        {"rain-autumn-wide.png",     2.0f, 15.2f, 32.0f,  9.0f, 2.85f, c},
+        {"rain-ground-closeup.png",  1.0f, 11.5f, 25.0f,  6.0f, 1.45f, glm::vec3(0.0f, 0.45f, 0.0f)},
+        {"rain-summer-wide.png",     1.0f, 11.5f, 34.0f, 10.0f, 2.85f, c},
+        {"rain-night.png",           1.0f, 22.5f, 34.0f, 10.0f, 2.85f, c},
+    };
+
+    for (const RainShot& s : shots) {
+        season_.setPhase(s.seasonPhase);
+        presentation_.dayNight.timeOfDay = s.hour;
+        camera_.target   = s.target;
+        camera_.distance = r * s.distScale;
+        camera_.yawDeg   = s.yaw;
+        camera_.pitchDeg = s.pitch;
+        snowIntensity_   = winterWeight();
+        if (s.seasonPhase < 1.5f) falling_.reset(4242u);
+
+        rain_.reset(4242u);
+        for (int i = 0; i < 45; ++i) {
+            windTime_ = 2.0f + (float)i * 0.04f;
+            rain_.update(0.04f, rainEffective_, windSpeed_, kWindDir, camera_.target, terrainRelief_);
+        }
+
+        for (int i = 0; i < 6; ++i) { glfwPollEvents(); render(); }
+        glFinish();
+        constexpr int kFrames = 20;
+        std::vector<double> ms;
+        ms.reserve(kFrames);
+        for (int i = 0; i < kFrames; ++i) {
+            const double t0 = glfwGetTime();
+            glfwPollEvents();
+            render();
+            glFinish();
+            ms.push_back((glfwGetTime() - t0) * 1000.0);
+        }
+        std::sort(ms.begin(), ms.end());
+        const double med = ms[kFrames / 2];
+
+        if (!saveFramebufferPng((folder / s.file).string(), w, h)) return false;
+        if (!first) record << ",\n";
+        first = false;
+        record << "    {\"file\": \"" << s.file << "\", \"drops\": " << rain_.dropCount()
+               << ", \"splashes\": " << rain_.splashCount()
+               << ", \"ms\": " << med << ", \"fps\": " << (1000.0 / std::max(med, 1e-6)) << "}";
+        glfwSwapBuffers(window_);
+    }
+    record << "\n  ]\n}\n";
+    return true;
+}
+
 void WindowsApp::handleInput(float) {
     if (ui_.wantsMouse()) { dragging_ = false; return; }
 
@@ -925,6 +1024,8 @@ void WindowsApp::applyLighting(const Shader& sh, const SeasonLook& look, const D
 
     // 主体曝光：色调映射前乘，全场景只由这里决定；天空另有 kSkyExposure。
     sh.set("uExposure", kExposure);
+    sh.set("uWetness", wetness_);
+    sh.set("uRainTime", windTime_);
     applyFog(sh, dn);   // 可选层（雾）只在这个函数里注入
 }
 
@@ -935,7 +1036,8 @@ void WindowsApp::applyLighting(const Shader& sh, const SeasonLook& look, const D
 void WindowsApp::applyFog(const Shader& sh, const DayNightState& dn) const {
     sh.set("uFogColor", dn.fogColor);
     const auto& fog = presentation_.fog;
-    const float density = fog.strength(season_, snowIntensity_, windTime_, presentation_.dayNight.timeOfDay);
+    const float density = fog.strength(season_, snowIntensity_, windTime_,
+                                       presentation_.dayNight.timeOfDay, rainEffective_);
     sh.set("uFogDensity", density);
     sh.set("uMistTime", fog.dynamic ? windTime_ * fog.speed : 0.f);
     sh.set("uFogHeight", fog.height);
@@ -944,9 +1046,10 @@ void WindowsApp::applyFog(const Shader& sh, const DayNightState& dn) const {
     sh.set("uVolume", 5);
     sh.set("uMistWind", kWindDir * (0.65f + 0.24f * windSpeed_));
 
-    // 穿过树冠的体积光束：雾气开启时略微增亮散射，关雾时也支持独立呈现丁达尔光束
+    // 穿过树冠的体积光束：阴雨天自动柔和减弱，雾气开启时略微增亮散射
     const float mistBoost = fog.enabled ? (1.0f + std::min(density * 24.0f, 0.50f)) : 1.0f;
-    sh.set("uGodRayStrength", (fog.godRays && shadows_) ? (fog.rayStrength * mistBoost) : 0.0f);
+    const float rainAtten = 1.0f - 0.80f * rainEffective_;
+    sh.set("uGodRayStrength", (fog.godRays && shadows_) ? (fog.rayStrength * mistBoost * rainAtten) : 0.0f);
     sh.set("uShaftTop", tree_.height() + 1.8f);
     sh.set("uShaftRadius", std::max(tree_.radius() * 3.1f, 9.5f));
 }
@@ -1135,7 +1238,17 @@ void WindowsApp::render() {
     const float dirtBase  = (autumn > winter * 0.85f) ? autumn : winter * 0.85f;
     const float dirtCover = glm::smoothstep(0.00f, 0.55f, dirtBase);
     const float summer     = summerWeight();   // 1=纯夏季：草色更鲜绿
-    const DayNightState dn = evaluateDayNight(look, presentation_.dayNight.timeOfDay, winter);
+    DayNightState dn = evaluateDayNight(look, presentation_.dayNight.timeOfDay, winter);
+    if (rainEffective_ > 0.01f) {
+        // 阴雨天压暗直晒阳光、转冷灰雨雾与天光，让湿润水洼反光对比更突出
+        dn.activeLightColor *= (1.0f - 0.52f * rainEffective_);
+        const glm::vec3 rainFog = glm::mix(glm::vec3(0.06f, 0.08f, 0.13f),
+                                           glm::vec3(0.46f, 0.52f, 0.58f), dn.dayWeight);
+        dn.fogColor = glm::mix(dn.fogColor, rainFog, 0.65f * rainEffective_);
+        dn.skyAmbient = glm::mix(dn.skyAmbient,
+                                 glm::mix(glm::vec3(0.06f, 0.08f, 0.14f), glm::vec3(0.28f, 0.32f, 0.38f), dn.dayWeight),
+                                 0.55f * rainEffective_);
+    }
 
     const float aspect = (float)fbW / (float)fbH;
     const glm::mat4 proj = camera_.projection(aspect);
@@ -1322,12 +1435,14 @@ void WindowsApp::render() {
     skyShader_.set("uNightWeight", dn.nightWeight);
     skyShader_.set("uTime", windTime_);
     skyShader_.set("uWindDir", kWindDir);
+    skyShader_.set("uRainAmount", rainEffective_);
     sky_.bindTexture(0);
     sky_.draw();
     glDepthMask(GL_TRUE);
     glDepthFunc(GL_LESS);
     glEnable(GL_CULL_FACE);
 
+    drawRain(vp, dn);     // 降雨雨丝 + 地面水花涟漪
     drawSnow(vp, view);   // 雪最后画：半透明，不写深度
 }
 
@@ -1369,6 +1484,16 @@ void WindowsApp::drawSnow(const glm::mat4& viewProj, const glm::mat4& view) {
     snowShader_.set("uColor", glm::vec3(0.98f, 0.99f, 1.0f));
     snowShader_.set("uExposure", 1.35f);   // 雪花比雪地更亮，否则白对白看不见
     snow_.draw(snowShader_, viewProj, view);
+}
+
+void WindowsApp::drawRain(const glm::mat4& viewProj, const DayNightState& dn) {
+    if (rainEffective_ <= 0.001f && rain_.splashCount() <= 0) return;
+
+    const glm::vec3 rainColor = glm::mix(glm::vec3(0.42f, 0.52f, 0.72f),
+                                         glm::vec3(0.84f, 0.89f, 0.95f), dn.dayWeight);
+    const glm::vec3 velDir = kWindDir * (windSpeed_ * 0.98f) + glm::vec3(0.0f, -14.5f, 0.0f);
+    rain_.drawSplashes(splashShader_, viewProj, rainColor * 0.96f);
+    rain_.drawDrops(rainShader_, viewProj, camera_.position(), velDir, rainColor);
 }
 
 // ---------------------------------------------------------------------------

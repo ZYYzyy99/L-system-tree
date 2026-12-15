@@ -11,6 +11,7 @@
 #include "Season.h"
 #include "Shader.h"
 #include "ShadowMap.h"
+#include "Rain.h"
 #include "Snow.h"
 #include "Sakura.h"
 #include "Skybox.h"
@@ -37,6 +38,7 @@ public:
     bool captureDayNight(const std::string& directory); // 昼夜交替与月亮星空验收截图
     bool captureGodRays(const std::string& directory);  // 穿过树冠的体积光束（丁达尔光柱）验收截图
     bool captureLeafPile(const std::string& directory); // 默认启动美感 + 秋季实体落叶堆积验收截图
+    bool captureRain(const std::string& directory);     // 降雨（雨丝/水花/水洼/湿润反光）验收截图
     void run();
     void setWindSpeed(float speed) { windSpeed_ = speed; }   // --wind 命令行（capture 模式）用
     void setDecorEnabled(bool on) { decorEnabled_ = on; }    // --no-decor：A/B 对比用
@@ -121,6 +123,11 @@ private:
     Shader    snowShader_;         // 降雪粒子（冬季）
     Snow      snow_;
     float     snowIntensity_ = 0.0f;
+    Shader    rainShader_;         // 降雨雨丝粒子
+    Shader    splashShader_;       // 地面水花涟漪
+    Rain      rain_;
+    float     rainEffective_ = 0.0f; // 实际降雨强度（冬季深雪时自动切换为雪）
+    float     wetness_       = 0.0f; // 表面湿润度 0~1（降雨渐湿、停雨渐干）
     float     winterWeight() const;
     float     summerWeight() const;   // 夏季草色更鲜绿
     float     autumnWeight() const;
@@ -131,6 +138,7 @@ private:
                         float snowCover, float dryness, float winter);
     void      drawDecorShadows(const glm::mat4& vp, float snowCover);   // 石头/灌木的接地软阴影
     void      drawSnow(const glm::mat4& viewProj, const glm::mat4& view);
+    void      drawRain(const glm::mat4& viewProj, const DayNightState& dn);
     float     fallSimTime_ = 3.7f; // 落叶模拟时钟：interactive 用真实时间，capture 固定可复现
 
     bool   dragging_ = false;

@@ -16,6 +16,7 @@ uniform float uTwilightWeight; // 日出/日落黄金时刻权重 0~1
 uniform float uNightWeight;    // 夜晚权重 0~1
 uniform float uTime;           // 实时云层缓动 & 星空闪烁时钟
 uniform vec3  uWindDir;        // 风向驱动云层漂移
+uniform float uRainAmount;     // 降雨阴云覆盖度 0~1
 
 // ---- 可选层：大气/体积雾 ----
 uniform vec3 uCameraPos;
@@ -117,6 +118,9 @@ void main() {
     if (h >= 0.0) {
         float t = pow(clamp(h, 0.0, 1.0), 0.52);
         skyColor = mix(horizon, zenith, t);
+        // 降雨阴天：压低蓝天饱和度并转为冷灰阴云天幕
+        vec3 rainSky = mix(vec3(0.32, 0.36, 0.42), vec3(0.16, 0.20, 0.26), t) * mix(0.18, 1.0, uDayWeight);
+        skyColor = mix(skyColor, rainSky, uRainAmount * 0.78);
 
         // 地平线散射薄雾 + 太阳侧低空晚霞/朝霞暖晕
         float horizHaze = pow(clamp(1.0 - h * 2.8, 0.0, 1.0), 1.6);
@@ -142,6 +146,11 @@ void main() {
         vec2 cloudUV = dir.xz / (h + 0.24) * 1.75 - windDrift;
         float horizonFade = smoothstep(0.02, 0.20, h);
         cloud = cloudDensity(cloudUV) * horizonFade * mix(0.58, 1.0, uDayWeight + 0.45 * uTwilightWeight);
+        // 降雨时云层增厚聚拢成成片阴雨云
+        if (uRainAmount > 0.01) {
+            float overcast = smoothstep(0.18, 0.72, cloud + 0.42 * horizonFade);
+            cloud = mix(cloud, overcast, uRainAmount * 0.85);
+        }
 
         if (uNightWeight > 0.03) {
             float starVis = uNightWeight * smoothstep(0.03, 0.22, h) * (1.0 - cloud * 0.88);
@@ -179,6 +188,10 @@ void main() {
             cBright = mix(cBright, twBright, uTwilightWeight * 0.88);
 
             vec3 cloudColor = mix(cDark, cBright, selfShadow);
+            if (uRainAmount > 0.01) {
+                vec3 rainCloud = mix(vec3(0.24, 0.28, 0.34), vec3(0.46, 0.50, 0.56), selfShadow) * mix(0.20, 1.0, uDayWeight);
+                cloudColor = mix(cloudColor, rainCloud, uRainAmount * 0.82);
+            }
 
             // 太阳 Mie 银边 / 火烧云亮边
             float thinEdge = 1.0 - smoothstep(0.30, 0.88, cloud);
@@ -200,7 +213,7 @@ void main() {
     color = pow(clamp(color * skyExp, 0.0, 1.0), vec3(1.0 / 2.2));
     color = clamp(color * vec3(1.0, 1.0, mix(1.02, 1.04, uDayWeight)), 0.0, 1.0);
 
-    float cloudTransmit = 1.0 - cloud * 0.70;
+    float cloudTransmit = (1.0 - cloud * 0.70) * (1.0 - uRainAmount * 0.75);
 
     // ④ 太阳核心与多层柔光晕（接近地平线自然隐去）
     if (ca > 0.72 && uSunIntensity > 0.001 && h > -0.04) {

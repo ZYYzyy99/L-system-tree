@@ -13,19 +13,20 @@ constexpr Shot shots[] = {
 };
 }
 
-float FogSettings::strength(const SeasonCycle& season, float snow, float time, float timeOfDay) const {
+float FogSettings::strength(const SeasonCycle& season, float snow, float time, float timeOfDay, float rainAmount) const {
     if (!enabled) return 0;
     constexpr float weights[] = {1.45f, 1.0f, 1.24f, 1.65f};
     float amount = density;
     if (seasonal)
         amount *= glm::mix(weights[season.indexA()], weights[season.indexB()],
                            glm::smoothstep(0.f, 1.f, season.blend())) + 0.8f * snow;
-    // 联动昼夜：清晨（5:00~8:30）薄雾渐浓，深夜微增凉雾；默认 10:00 系数为 1.0
+    // 联动昼夜与天气：清晨（5:00~8:30）晨雾渐浓，雨天增浓雨雾，深夜微增凉雾
     const float h = std::fmod(std::fmod(timeOfDay, 24.f) + 24.f, 24.f);
     const float dawnDelta = (h - 6.5f) / 1.45f;
     const float dawnBoost = 0.36f * std::exp(-dawnDelta * dawnDelta);
     const float nightFactor = (h >= 20.f || h <= 4.5f) ? 0.14f : 0.0f;
-    amount *= 1.f + dawnBoost + nightFactor;
+    const float rainBoost = 0.72f * std::clamp(rainAmount, 0.f, 1.f);
+    amount *= 1.f + dawnBoost + nightFactor + rainBoost;
     if (dynamic) amount *= 1.f + 0.14f * std::sin(time * speed);
     return amount;
 }
@@ -142,6 +143,10 @@ void Presentation::draw(Camera& camera) {
             ImGui::Checkbox("God rays (light shafts)", &fog.godRays);
             if (fog.godRays)
                 ImGui::SliderFloat("Ray intensity", &fog.rayStrength, 0.f, 2.0f, "%.2f", ImGuiSliderFlags_AlwaysClamp);
+            ImGui::Separator();
+            ImGui::Checkbox("Rain (splashes + wet)", &fog.rain);
+            if (fog.rain)
+                ImGui::SliderFloat("Rain intensity", &fog.rainIntensity, 0.1f, 1.0f, "%.2f", ImGuiSliderFlags_AlwaysClamp);
             if (ImGui::Button("Reset fog")) fog = FogSettings{};
         }
         ImGui::TextDisabled("H  Hide UI     R  Reset view");
