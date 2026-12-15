@@ -562,9 +562,12 @@ bool WindowsApp::captureLighting(const std::string& directory) {
     };
 
     const char* seasons[] = {"spring", "summer", "autumn", "winter"};
+    presentation_.dayNight.timeOfDay = 10.0f;
+    presentation_.dayNight.autoCycle = false;
     for (int si = 0; si < 4; ++si) {
         season_.setPhase((float)si);
-        const auto shots = buildShots(seasonLook(si).sunDir);
+        const DayNightState dn = evaluateDayNight(seasonLook(si), 10.0f, si == 3 ? 1.0f : 0.0f);
+        const auto shots = buildShots(dn.sunDir);
         for (const Shot& shot : shots) {
             setCamera(shot);
             const std::string name = std::string(shot.name) + "-" + seasons[si] + ".png";
@@ -634,6 +637,88 @@ bool WindowsApp::captureDemo(const std::string& directory) {
     return true;
 }
 
+bool WindowsApp::captureDayNight(const std::string& directory) {
+    namespace fs = std::filesystem;
+    const fs::path folder(directory);
+    if (fs::exists(folder) && !fs::is_empty(folder)) {
+        std::fprintf(stderr, "[Capture] choose an empty output directory\n");
+        return false;
+    }
+    fs::create_directories(folder);
+
+    params_ = LSystemParams{};
+    showLeaves_ = true;
+    decorEnabled_ = true;
+    shadows_ = true;
+    season_.speed = 0.0f;
+    windSpeed_ = 0.0f;
+    windTime_ = 3.7f;
+    presentation_.fog.enabled = true;
+    presentation_.dayNight.autoCycle = false;
+    tree_.rebuild(params_);
+    buildDecor();
+    buildGrass();
+
+    int w = 0, h = 0;
+    glfwGetFramebufferSize(window_, &w, &h);
+
+    struct DNShot {
+        const char* file;
+        float hour;
+        float seasonPhase;
+        float yaw, pitch, distScale;
+        glm::vec3 targetOffset;
+    };
+    const glm::vec3 c = tree_.center();
+    const float r = tree_.radius();
+    const DNShot shots[] = {
+        {"dawn.png",      6.55f, 1.0f,   25.0f,   8.0f, 3.0f, {0.0f,  0.0f, 0.0f}},
+        {"day.png",      10.00f, 1.0f,   35.0f,  12.0f, 3.0f, {0.0f,  0.0f, 0.0f}},
+        {"sunset.png",   17.45f, 2.0f,   45.0f,   8.0f, 3.0f, {0.0f,  0.0f, 0.0f}},
+        {"night.png",    23.00f, 1.0f,   35.0f,  10.0f, 3.0f, {0.0f,  0.0f, 0.0f}},
+        {"night-sky.png",21.00f, 1.0f, -112.0f, -26.0f, 2.7f, {0.0f,  2.2f, 0.0f}},
+    };
+
+    std::ofstream record(folder / "capture.json");
+    record << "{\n  \"images\": [\n";
+    bool first = true;
+
+    for (const DNShot& s : shots) {
+        season_.setPhase(s.seasonPhase);
+        presentation_.dayNight.timeOfDay = s.hour;
+        camera_.target = c + s.targetOffset;
+        camera_.distance = r * s.distScale;
+        camera_.yawDeg = s.yaw;
+        camera_.pitchDeg = s.pitch;
+        snowIntensity_ = winterWeight();
+
+        for (int i = 0; i < 6; ++i) { glfwPollEvents(); render(); }
+        glFinish();
+        constexpr int kFrames = 20;
+        std::vector<double> ms;
+        ms.reserve(kFrames);
+        for (int i = 0; i < kFrames; ++i) {
+            const double t0 = glfwGetTime();
+            glfwPollEvents();
+            render();
+            glFinish();
+            ms.push_back((glfwGetTime() - t0) * 1000.0);
+        }
+        std::sort(ms.begin(), ms.end());
+        const double med = ms[kFrames / 2];
+
+        if (!saveFramebufferPng((folder / s.file).string(), w, h)) return false;
+        if (!first) record << ",\n";
+        first = false;
+        record << "    {\"file\": \"" << s.file << "\", \"hour\": " << s.hour
+               << ", \"ms\": " << med << ", \"fps\": " << (1000.0 / std::max(med, 1e-6)) << "}";
+        glfwSwapBuffers(window_);
+    }
+    record << "\n  ]\n}\n";
+    presentation_.dayNight.timeOfDay = 10.0f;
+    return true;
+}
+
 void WindowsApp::handleInput(float) {
     if (ui_.wantsMouse()) { dragging_ = false; return; }
 
@@ -650,12 +735,13 @@ void WindowsApp::handleInput(float) {
 }
 
 // ---------------------------------------------------------------------------
-void WindowsApp::applyLighting(const Shader& sh, const SeasonLook& look, const glm::mat4& lightMat) const {
+void WindowsApp::applyLighting(const Shader& sh, const SeasonLook& look, const DayNightState& dn,
+                               const glm::mat4& lightMat) const {
     sh.set("uCameraPos", camera_.position());
-    sh.set("uLightDir", look.sunDir);
-    sh.set("uLightColor", look.sunColor * look.sunIntensity);
-    sh.set("uSkyAmbient", look.skyAmbient);
-    sh.set("uGroundAmbient", look.groundAmbient);
+    sh.set("uLightDir", dn.activeLightDir);
+    sh.set("uLightColor", dn.activeLightColor);
+    sh.set("uSkyAmbient", dn.skyAmbient);
+    sh.set("uGroundAmbient", dn.groundAmbient);
     sh.set("uTransmissionColor", look.transmissionColor);
     sh.set("uLightSpace", lightMat);
 
@@ -667,17 +753,17 @@ void WindowsApp::applyLighting(const Shader& sh, const SeasonLook& look, const g
 
     // 主体曝光：色调映射前乘，全场景只由这里决定；天空另有 kSkyExposure。
     sh.set("uExposure", kExposure);
-    applyFog(sh, look);   // 可选层（雾）只在这个函数里注入
+    applyFog(sh, dn);   // 可选层（雾）只在这个函数里注入
 }
 
 // ---------------------------------------------------------------------------
 //  可选层：大气 / 体积雾
 //  雾与主体光照完全解耦——所有雾 uniform 只在这里下发，主体渲染不感知雾。
 //  关雾时 FogSettings::strength() 返回 0，fog.glsl 的 atmosphere() 立即退化为恒等。
-void WindowsApp::applyFog(const Shader& sh, const SeasonLook& look) const {
-    sh.set("uFogColor", look.fogColor);
+void WindowsApp::applyFog(const Shader& sh, const DayNightState& dn) const {
+    sh.set("uFogColor", dn.fogColor);
     const auto& fog = presentation_.fog;
-    sh.set("uFogDensity", fog.strength(season_, snowIntensity_, windTime_));
+    sh.set("uFogDensity", fog.strength(season_, snowIntensity_, windTime_, presentation_.dayNight.timeOfDay));
     sh.set("uMistTime", fog.dynamic ? windTime_ * fog.speed : 0.f);
     sh.set("uFogHeight", fog.height);
     sh.set("uMistAmount", fog.low ? fog.volume : 0.f);
@@ -801,12 +887,12 @@ void WindowsApp::drawDecorShadows(const glm::mat4& vp, float snowCover) {
 }
 
 void WindowsApp::drawDecor(const glm::mat4& vp, const glm::mat4& lightMat, const SeasonLook& look,
-                           int indexA, int indexB, float blend,
+                           const DayNightState& dn, int indexA, int indexB, float blend,
                            float snowCover, float dryness, float winter) {
     if (!decorEnabled_ || decor_.empty()) return;
 
     decorShader_.use();
-    applyLighting(decorShader_, look, lightMat);
+    applyLighting(decorShader_, look, dn, lightMat);
     decorShader_.set("uViewProj", vp);
     decorShader_.set("uWindDir", kWindDir);
     decorShader_.set("uWindSpeed", windSpeed_);
@@ -866,6 +952,7 @@ void WindowsApp::render() {
     const float dirtBase  = (autumn > winter * 0.85f) ? autumn : winter * 0.85f;
     const float dirtCover = glm::smoothstep(0.00f, 0.55f, dirtBase);
     const float summer     = summerWeight();   // 1=纯夏季：草色更鲜绿
+    const DayNightState dn = evaluateDayNight(look, presentation_.dayNight.timeOfDay, winter);
 
     const float aspect = (float)fbW / (float)fbH;
     const glm::mat4 proj = camera_.projection(aspect);
@@ -876,13 +963,13 @@ void WindowsApp::render() {
     float shadowExtent = tree_.radius() * 3.0f + 2.0f;
     if (decorEnabled_ && !decor_.empty())
         shadowExtent = std::max(shadowExtent, decorParams_.radius + 2.5f);
-    const glm::mat4 lightMat = shadow_.lightMatrix(tree_.center(), shadowExtent, look.sunDir);
+    const glm::mat4 lightMat = shadow_.lightMatrix(tree_.center(), shadowExtent, dn.activeLightDir);
 
     if (shadows_) shadowPass(lightMat, look, iA);
 
     glBindFramebuffer(GL_FRAMEBUFFER, 0);
     glViewport(0, 0, fbW, fbH);
-    glClearColor(look.fogColor.r, look.fogColor.g, look.fogColor.b, 1.0f);
+    glClearColor(dn.fogColor.r, dn.fogColor.g, dn.fogColor.b, 1.0f);
     glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT);
 
     glActiveTexture(GL_TEXTURE0 + 5);
@@ -891,7 +978,7 @@ void WindowsApp::render() {
 
     // 地面（单张草地贴图，A/B 指向同一张；不启用树皮法线贴图）
     meshShader_.use();
-    applyLighting(meshShader_, look, lightMat);
+    applyLighting(meshShader_, look, dn, lightMat);
     meshShader_.set("uModel", glm::mat4(1.0f));
     meshShader_.set("uUseNormalMap", 0);
     meshShader_.set("uWindDir", kWindDir);
@@ -933,7 +1020,7 @@ void WindowsApp::render() {
     // 树根土壤圈上的草：随机高度的草叶（冬季被雪盖住不画）
     if (winter < 0.55f && !grass_.empty()) {
         grassShader_.use();
-        applyLighting(grassShader_, look, lightMat);
+        applyLighting(grassShader_, look, dn, lightMat);
         grassShader_.set("uViewProj", vp);
         grassShader_.set("uCameraPos", camera_.position());
         grassShader_.set("uWindDir", kWindDir);
@@ -951,7 +1038,7 @@ void WindowsApp::render() {
     }
 
     // 环境点缀：石头 / 灌木 / 野花（在树干之前画，彼此都是不透明几何，顺序无关）
-    drawDecor(vp, lightMat, look, iA, iB, blend, snowCover, dirtCover, winter);
+    drawDecor(vp, lightMat, look, dn, iA, iB, blend, snowCover, dirtCover, winter);
 
     // 树干：两套树皮交叉淡入，叠加切线空间法线贴图增强沟壑立体感
     meshShader_.use();   // 草地 pass 切换过程序，必须切回网格着色器
@@ -971,7 +1058,7 @@ void WindowsApp::render() {
     // 叶子
     if (showLeaves_) {
         leafShader_.use();
-        applyLighting(leafShader_, look, lightMat);
+        applyLighting(leafShader_, look, dn, lightMat);
         leafShader_.set("uViewProj", vp);
         leafShader_.set("uBaseColor", look.leafTint);
         leafShader_.set("uTexA", 0);
@@ -980,8 +1067,8 @@ void WindowsApp::render() {
         leafShader_.set("uAlphaCutoff", 0.5f);
         leafShader_.set("uLeafDensity", look.leafDensity);
         // 叶片薄、透光强，保留原先 ambient*1.7 的亮度补偿（分别作用于天空/地面两侧）
-        leafShader_.set("uSkyAmbient", look.skyAmbient * 1.7f);
-        leafShader_.set("uGroundAmbient", look.groundAmbient * 1.7f);
+        leafShader_.set("uSkyAmbient", dn.skyAmbient * 1.7f);
+        leafShader_.set("uGroundAmbient", dn.groundAmbient * 1.7f);
         leafShader_.set("uTransmission", 0.45f);   // 背光透射强度（次表面散射）
         leafShader_.set("uTransmissionMax", 0.75f); // 透射上限：避免整片叶子发光
         leafShader_.set("uColorJitter", 0.35f);    // 单叶色相抖动幅度
@@ -1011,7 +1098,7 @@ void WindowsApp::render() {
         glDisable(GL_SAMPLE_ALPHA_TO_COVERAGE);
         if (params_.sakura) {
             sakuraShader_.use();
-            applyLighting(sakuraShader_, look, lightMat);
+            applyLighting(sakuraShader_, look, dn, lightMat);
             sakura_.draw(sakuraShader_, vp, windTime_, windSpeed_, kWindDir, tree_.height(), false);
         }
         glEnable(GL_CULL_FACE);
@@ -1025,13 +1112,18 @@ void WindowsApp::render() {
     skyShader_.use();
     skyShader_.set("uViewProj", proj * glm::mat4(glm::mat3(view)));
     skyShader_.set("uSky", 0);
-    applyLighting(skyShader_, look, lightMat);
+    applyLighting(skyShader_, look, dn, lightMat);
     skyShader_.set("uTint", look.skyTint);
     skyShader_.set("uExposure", kSkyExposure);
-    skyShader_.set("uSunDir", look.sunDir);
-    skyShader_.set("uSunColor", look.sunColor);
+    skyShader_.set("uSunDir", dn.sunDir);
+    skyShader_.set("uSunColor", dn.sunDiscColor);
     skyShader_.set("uSunSize", 0.65f);
-    skyShader_.set("uSunIntensity", 1.0f);
+    skyShader_.set("uSunIntensity", dn.sunDiscIntensity);
+    skyShader_.set("uMoonDir", dn.moonDir);
+    skyShader_.set("uMoonColor", dn.moonColor);
+    skyShader_.set("uDayWeight", dn.dayWeight);
+    skyShader_.set("uTwilightWeight", dn.twilightWeight);
+    skyShader_.set("uNightWeight", dn.nightWeight);
     skyShader_.set("uTime", windTime_);
     skyShader_.set("uWindDir", kWindDir);
     sky_.bindTexture(0);

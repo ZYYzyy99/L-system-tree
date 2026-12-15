@@ -13,13 +13,19 @@ constexpr Shot shots[] = {
 };
 }
 
-float FogSettings::strength(const SeasonCycle& season, float snow, float time) const {
+float FogSettings::strength(const SeasonCycle& season, float snow, float time, float timeOfDay) const {
     if (!enabled) return 0;
     constexpr float weights[] = {1.45f, 1.0f, 1.24f, 1.65f};
     float amount = density;
     if (seasonal)
         amount *= glm::mix(weights[season.indexA()], weights[season.indexB()],
                            glm::smoothstep(0.f, 1.f, season.blend())) + 0.8f * snow;
+    // 联动昼夜：清晨（5:00~8:30）薄雾渐浓，深夜微增凉雾；默认 10:00 系数为 1.0
+    const float h = std::fmod(std::fmod(timeOfDay, 24.f) + 24.f, 24.f);
+    const float dawnDelta = (h - 6.5f) / 1.45f;
+    const float dawnBoost = 0.36f * std::exp(-dawnDelta * dawnDelta);
+    const float nightFactor = (h >= 20.f || h <= 4.5f) ? 0.14f : 0.0f;
+    amount *= 1.f + dawnBoost + nightFactor;
     if (dynamic) amount *= 1.f + 0.14f * std::sin(time * speed);
     return amount;
 }
@@ -55,6 +61,10 @@ void Presentation::sample(float seconds, Camera& camera, SeasonCycle& season) co
 }
 
 void Presentation::update(float dt, Camera& camera, SeasonCycle& season) {
+    if (dayNight.autoCycle && !paused) {
+        dayNight.timeOfDay = std::fmod(dayNight.timeOfDay + dayNight.speed * dt, 24.f);
+        if (dayNight.timeOfDay < 0.f) dayNight.timeOfDay += 24.f;
+    }
     if (!active || (!seasons && !paused)) season.update(dt);
     if (active) {
         if (!paused) elapsed += dt;
@@ -90,6 +100,30 @@ void Presentation::draw(Camera& camera) {
             ImGui::SliderFloat("Rotation", &rate, -30, 30, "%.1f deg/s");
             if (ImGui::Checkbox("Auto zoom", &zoom)) { zoomBase = camera.distance; zoomTime = 0; }
             ImGui::SliderFloat("Zoom range", &amplitude, 0, 0.48f);
+        }
+        if (ImGui::CollapsingHeader("Day & Night", ImGuiTreeNodeFlags_DefaultOpen)) {
+            const float h = std::fmod(std::fmod(dayNight.timeOfDay, 24.f) + 24.f, 24.f);
+            const int hh = (int)h;
+            const int mm = (int)((h - (float)hh) * 60.f);
+            const char* phase = (h >= 5.5f && h < 8.0f)   ? "Dawn"
+                              : (h >= 8.0f && h < 16.5f)  ? "Day"
+                              : (h >= 16.5f && h < 19.2f) ? "Sunset"
+                                                          : "Night";
+            ImGui::Text("Clock: %02d:%02d  (%s)", hh, mm, phase);
+            ImGui::SliderFloat("Time (h)", &dayNight.timeOfDay, 0.f, 24.f, "%.2f h", ImGuiSliderFlags_AlwaysClamp);
+            ImGui::Checkbox("Auto cycle", &dayNight.autoCycle);
+            if (dayNight.autoCycle) {
+                ImGui::SameLine();
+                ImGui::SetNextItemWidth(120.f);
+                ImGui::SliderFloat("h/s", &dayNight.speed, 0.05f, 3.0f, "%.2f");
+            }
+            if (ImGui::Button("Dawn"))   { dayNight.timeOfDay = 6.55f; dayNight.autoCycle = false; }
+            ImGui::SameLine();
+            if (ImGui::Button("Day"))    { dayNight.timeOfDay = 10.0f; dayNight.autoCycle = false; }
+            ImGui::SameLine();
+            if (ImGui::Button("Sunset")) { dayNight.timeOfDay = 17.45f; dayNight.autoCycle = false; }
+            ImGui::SameLine();
+            if (ImGui::Button("Night"))  { dayNight.timeOfDay = 23.0f; dayNight.autoCycle = false; }
         }
         if (ImGui::CollapsingHeader("Atmosphere", ImGuiTreeNodeFlags_DefaultOpen)) {
             ImGui::Checkbox("Fog [F]", &fog.enabled);

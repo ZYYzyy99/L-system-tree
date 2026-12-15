@@ -23,6 +23,25 @@ struct SeasonLook {
 SeasonLook seasonLook(int index);                              // 0春 1夏 2秋 3冬
 SeasonLook blendLook(const SeasonLook& a, const SeasonLook& b, float t);
 
+// 24 小时昼夜光照状态：根据季节基色 + 当前时刻，计算太阳/月亮轨道与光照色板
+struct DayNightState {
+    glm::vec3 sunDir{0.5f, 0.8f, 0.4f};              // 真实太阳方向（可落到地平线以下）
+    glm::vec3 moonDir{-0.5f, -0.8f, -0.4f};          // 真实月亮方向
+    glm::vec3 activeLightDir{0.5f, 0.8f, 0.4f};      // 当前主光源方向（白天太阳 / 夜间月亮，带低角安全钳位）
+    glm::vec3 activeLightColor{1.4f, 1.35f, 1.2f};   // 当前主光源颜色 × 强度
+    glm::vec3 sunDiscColor{1.0f, 0.95f, 0.84f};      // 天空日轮颜色
+    float     sunDiscIntensity = 1.0f;
+    glm::vec3 moonColor{0.78f, 0.86f, 1.00f};        // 月盘颜色
+    glm::vec3 skyAmbient{0.27f, 0.32f, 0.42f};
+    glm::vec3 groundAmbient{0.28f, 0.30f, 0.24f};
+    glm::vec3 fogColor{0.74f, 0.84f, 0.94f};
+    float     dayWeight      = 1.0f;                 // 白昼权重 0~1
+    float     twilightWeight = 0.0f;                 // 日出/日落黄金时刻权重 0~1
+    float     nightWeight    = 0.0f;                 // 夜晚星空权重 0~1
+};
+
+DayNightState evaluateDayNight(const SeasonLook& base, float timeOfDay, float winterWeight);
+
 class SeasonCycle {
 public:
     void update(float dt);

@@ -34,6 +34,7 @@ public:
     bool captureDecor(const std::string& directory);   // 点缀 before/after + 四季截图
     bool captureDemo(const std::string& directory);     // 四季镜头 + 雾演示（可选层）
     bool captureLighting(const std::string& directory); // 光照验收：四季 × 固定机位，含 FPS
+    bool captureDayNight(const std::string& directory); // 昼夜交替与月亮星空验收截图
     void run();
     void setWindSpeed(float speed) { windSpeed_ = speed; }   // --wind 命令行（capture 模式）用
     void setDecorEnabled(bool on) { decorEnabled_ = on; }    // --no-decor：A/B 对比用
@@ -46,8 +47,9 @@ private:
     void resetComparisonView();
     void render();
     void shadowPass(const glm::mat4& lightMat, const SeasonLook& look, int indexA);
-    void applyLighting(const Shader& sh, const SeasonLook& look, const glm::mat4& lightMat) const;
-    void applyFog(const Shader& sh, const SeasonLook& look) const;   // 可选层：雾 uniform 唯一出口
+    void applyLighting(const Shader& sh, const SeasonLook& look, const DayNightState& dn,
+                       const glm::mat4& lightMat) const;
+    void applyFog(const Shader& sh, const DayNightState& dn) const;   // 可选层：雾 uniform 唯一出口
 
     static void onFramebufferSize(GLFWwindow* window, int w, int h);
     static void onKey(GLFWwindow* window, int key, int scancode, int action, int mods);
@@ -119,7 +121,7 @@ private:
     void      buildGrass();   // (re)生成土壤圈草：密度/高度/半径/树种子变化时重建
     void      buildDecor();   // (re)撒环境点缀：数量/半径/尺寸/种子/土壤半径变化时重建
     void      drawDecor(const glm::mat4& vp, const glm::mat4& lightMat, const SeasonLook& look,
-                        int indexA, int indexB, float blend,
+                        const DayNightState& dn, int indexA, int indexB, float blend,
                         float snowCover, float dryness, float winter);
     void      drawDecorShadows(const glm::mat4& vp, float snowCover);   // 石头/灌木的接地软阴影
     void      drawSnow(const glm::mat4& viewProj, const glm::mat4& view);

@@ -8,6 +8,7 @@ in float vTint;
 in vec3 vNormal;
 flat in int vPart;
 uniform vec3 uLightDir;
+uniform vec3 uLightColor;
 out vec4 FragColor;
 uniform vec3 uCameraPos;
 in vec3 vWorldPos;

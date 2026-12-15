@@ -88,6 +88,102 @@ SeasonLook blendLook(const SeasonLook& a, const SeasonLook& b, float t) {
     return r;
 }
 
+DayNightState evaluateDayNight(const SeasonLook& base, float timeOfDay, float winterWeight) {
+    constexpr float kPi = 3.14159265358979323846f;
+    float h = std::fmod(timeOfDay, 24.0f);
+    if (h < 0.0f) h += 24.0f;
+
+    // 轨道倾角由当前季节的太阳高度角推导：保证 10:00 时与原四季太阳高度角一致
+    const float sinPeak = std::clamp(base.sunDir.y / 0.8660254f, 0.32f, 0.96f);
+    const float cosPeak = std::sqrt(std::max(1.0f - sinPeak * sinPeak, 0.0f));
+
+    // phi=0 -> 6:00 东升(+X)，phi=pi/2 -> 12:00 南中(+Z)，phi=pi -> 18:00 西落(-X)
+    const float phi = (h - 6.0f) * (2.0f * kPi / 24.0f);
+    const glm::vec3 sunDir = glm::normalize(glm::vec3(
+        std::cos(phi),
+        std::sin(phi) * sinPeak,
+        std::sin(phi) * cosPeak));
+
+    // 月亮与太阳相对，夜间最高仰角约 48°，便于在夜空构图中清晰可见并投出冷蓝月影
+    const float moonPhi = phi + kPi;
+    const float moonMaxElev = 48.0f * (kPi / 180.0f);
+    const glm::vec3 moonDir = glm::normalize(glm::vec3(
+        std::cos(moonPhi),
+        std::sin(moonPhi) * std::sin(moonMaxElev),
+        std::sin(moonPhi) * std::cos(moonMaxElev)));
+
+    const float sunY  = sunDir.y;
+    const float moonY = moonDir.y;
+
+    const float dayW      = glm::smoothstep(-0.04f, 0.24f, sunY);
+    const float twDelta   = (sunY - 0.06f) / 0.145f;
+    const float twilightW = std::exp(-twDelta * twDelta);
+    const float nightW    = glm::smoothstep(0.06f, -0.14f, sunY);
+
+    // 太阳光色：正午/上午保持季节基色，日出日落平滑过渡到浓郁金橙红
+    const glm::vec3 goldenSun(1.00f, 0.46f, 0.16f);
+    const float goldenMix = glm::clamp(twilightW * (1.0f - glm::smoothstep(0.16f, 0.36f, sunY)), 0.0f, 0.88f);
+    const glm::vec3 sunColor = glm::mix(base.sunColor, goldenSun, goldenMix);
+
+    // 太阳直光强度：接近地平线时平滑归零，与月光无缝衔接无阴影跳变
+    const float sunVis  = glm::smoothstep(-0.02f, 0.14f, sunY);
+    const float sunInt  = base.sunIntensity * (0.45f + 0.55f * dayW) * sunVis;
+    const float moonVis = glm::smoothstep(0.02f, -0.10f, sunY) * glm::smoothstep(0.0f, 0.16f, moonY);
+    const glm::vec3 moonLightCol(0.46f, 0.62f, 0.96f);
+    const float moonInt = (0.56f + 0.12f * winterWeight) * moonVis;
+
+    // 阴影投影方向在极低仰角时做最小高度钳位（0.15），防止正交阴影拉穿边界
+    auto clampLightElev = [](const glm::vec3& d) {
+        if (d.y >= 0.15f) return d;
+        glm::vec2 xz(d.x, d.z);
+        const float len = glm::length(xz);
+        xz = (len > 1e-4f) ? (xz / len) * std::sqrt(1.0f - 0.15f * 0.15f) : glm::vec2(0.988f, 0.0f);
+        return glm::normalize(glm::vec3(xz.x, 0.15f, xz.y));
+    };
+
+    DayNightState s;
+    s.sunDir  = sunDir;
+    s.moonDir = moonDir;
+    s.dayWeight      = dayW;
+    s.twilightWeight = twilightW;
+    s.nightWeight    = nightW;
+    s.sunDiscColor   = sunColor;
+    s.sunDiscIntensity = glm::smoothstep(-0.04f, 0.06f, sunY);
+    s.moonColor      = glm::vec3(0.84f, 0.90f, 1.00f);
+
+    if (sunY >= -0.02f) {
+        s.activeLightDir   = clampLightElev(sunDir);
+        s.activeLightColor = sunColor * sunInt;
+    } else {
+        s.activeLightDir   = clampLightElev(moonDir);
+        s.activeLightColor = moonLightCol * moonInt;
+    }
+
+    // 半球环境光：白昼 -> 日出日落暖紫橙 -> 深夜冷蓝靛
+    const glm::vec3 twSkyAmb(0.44f, 0.27f, 0.28f);
+    const glm::vec3 twGndAmb(0.32f, 0.20f, 0.14f);
+    const glm::vec3 nightSkyAmb(0.075f, 0.115f, 0.22f);
+    const glm::vec3 nightGndAmb = glm::mix(glm::vec3(0.045f, 0.065f, 0.105f),
+                                           glm::vec3(0.11f, 0.14f, 0.20f), winterWeight);
+
+    glm::vec3 skyA = glm::mix(nightSkyAmb, base.skyAmbient, dayW);
+    glm::vec3 gndA = glm::mix(nightGndAmb, base.groundAmbient, dayW);
+    skyA = glm::mix(skyA, twSkyAmb, twilightW * 0.65f);
+    gndA = glm::mix(gndA, twGndAmb, twilightW * 0.55f);
+    s.skyAmbient    = skyA;
+    s.groundAmbient = gndA;
+
+    // 雾色随昼夜联动：白天季节雾 -> 日出日落暖金霞雾 -> 深夜冷蓝薄雾
+    const glm::vec3 twFog(0.86f, 0.55f, 0.38f);
+    const glm::vec3 nightFog = glm::mix(glm::vec3(0.055f, 0.082f, 0.155f),
+                                        glm::vec3(0.10f, 0.135f, 0.22f), winterWeight);
+    glm::vec3 fogC = glm::mix(nightFog, base.fogColor, dayW);
+    fogC = glm::mix(fogC, twFog, twilightW * 0.62f);
+    s.fogColor = fogC;
+
+    return s;
+}
+
 void SeasonCycle::update(float dt) { setPhase(phase_ + speed * dt); }
 
 void SeasonCycle::setPhase(float phase) {

@@ -6,12 +6,19 @@ struct FogSettings {
     bool enabled = true, seasonal = true, low = true, dynamic = true;
     float volume = 1.f;
     float density = 0.013f, height = 2.2f, range = 18.f, speed = 0.45f;
-    float strength(const SeasonCycle&, float snow, float time) const;
+    float strength(const SeasonCycle&, float snow, float time, float timeOfDay = 10.f) const;
+};
+
+struct DayNightSettings {
+    float timeOfDay = 10.0f;   // 0~24 小时（默认 10:00，保留既有白天取景光向）
+    bool  autoCycle = false;   // 自动昼夜交替
+    float speed     = 0.50f;   // 自动推进速率（小时/秒；0.5 -> 48 秒一昼夜）
 };
 
 class Presentation {
 public:
     FogSettings fog;
+    DayNightSettings dayNight;
     bool visible = true;
     void draw(Camera&);
     void update(float dt, Camera&, SeasonCycle&);

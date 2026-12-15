@@ -91,7 +91,7 @@ vec3 atmosphere(vec3 rgb, vec3 world) {
     float transmission = 1.0;
     float forward = pow(max(0.0, dot(ray, uLightDir)), 3.0);
     vec3 ambientCol = uFogColor * vec3(0.55, 0.62, 0.72);
-    vec3 directBase = vec3(0.50, 0.41, 0.30) * (1.0 + forward);
+    vec3 directBase = uLightColor * vec3(0.34, 0.31, 0.27) * (1.0 + forward);
     float invRange = 1.0 / range;
     float stepCoeff = stride * uFogDensity * uMistAmount * 21.0;
 

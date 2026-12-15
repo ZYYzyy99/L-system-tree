@@ -12,7 +12,7 @@ int main(int argc, char** argv) {
     for (int i = 1; i < argc; ++i) {
         const std::string arg = argv[i];
         if (arg == "--capture-demo" || arg == "--capture-review" || arg == "--capture-sakura" ||
-            arg == "--capture-decor" || arg == "--capture-lighting") {
+            arg == "--capture-decor" || arg == "--capture-lighting" || arg == "--capture-daynight") {
             if (i + 1 >= argc) { std::fprintf(stderr, "[Args] %s needs an output directory\n", arg.c_str()); return 2; }
             mode = arg;
             dir = argv[++i];
@@ -23,7 +23,7 @@ int main(int argc, char** argv) {
         } else {
             std::fprintf(stderr,
                 "usage: LSystemTree [--capture-demo|--capture-review|--capture-sakura|--capture-decor|"
-                "--capture-lighting <dir>] "
+                "--capture-lighting|--capture-daynight <dir>] "
                 "[--wind <m/s>] [--no-decor]\n");
             return 2;
         }
@@ -39,6 +39,7 @@ int main(int argc, char** argv) {
                       : mode == "--capture-review" ? app.captureReview(dir)
                       : mode == "--capture-sakura" ? app.captureSakura(dir)
                       : mode == "--capture-lighting" ? app.captureLighting(dir)
+                      : mode == "--capture-daynight" ? app.captureDayNight(dir)
                                                    : app.captureDecor(dir);
         app.shutdown();
         return ok ? 0 : 1;
