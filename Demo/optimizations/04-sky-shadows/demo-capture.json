@@ -1,0 +1,16 @@
+{
+  "images": [
+    {"file": "0-clear.png", "time": 0, "fog": false, "ms": 1.4848, "fps": 673.491},
+    {"file": "0-fog.png", "time": 0, "fog": true, "ms": 1.724, "fps": 580.046},
+    {"file": "6-clear.png", "time": 6, "fog": false, "ms": 1.6372, "fps": 610.799},
+    {"file": "6-fog.png", "time": 6, "fog": true, "ms": 2.0452, "fps": 488.95},
+    {"file": "14-clear.png", "time": 14, "fog": false, "ms": 1.5082, "fps": 663.042},
+    {"file": "14-fog.png", "time": 14, "fog": true, "ms": 1.9023, "fps": 525.679},
+    {"file": "23-clear.png", "time": 23, "fog": false, "ms": 1.3957, "fps": 716.486},
+    {"file": "23-fog.png", "time": 23, "fog": true, "ms": 1.8397, "fps": 543.567},
+    {"file": "33-clear.png", "time": 33, "fog": false, "ms": 1.3765, "fps": 726.48},
+    {"file": "33-fog.png", "time": 33, "fog": true, "ms": 1.4077, "fps": 710.379},
+    {"file": "40-clear.png", "time": 40, "fog": false, "ms": 1.3052, "fps": 766.166},
+    {"file": "40-fog.png", "time": 40, "fog": true, "ms": 1.8243, "fps": 548.155}
+  ]
+}

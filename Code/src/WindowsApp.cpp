@@ -1032,6 +1032,8 @@ void WindowsApp::render() {
     skyShader_.set("uSunColor", look.sunColor);
     skyShader_.set("uSunSize", 0.65f);
     skyShader_.set("uSunIntensity", 1.0f);
+    skyShader_.set("uTime", windTime_);
+    skyShader_.set("uWindDir", kWindDir);
     sky_.bindTexture(0);
     sky_.draw();
     glDepthMask(GL_TRUE);

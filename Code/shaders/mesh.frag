@@ -18,7 +18,7 @@ uniform vec3  uSkyAmbient;     // 半球环境光：法线朝上的天空补光�
 uniform vec3  uGroundAmbient;  // 半球环境光：法线朝下的地面反弹（偏暖/雪地冷亮）
 uniform float uShininess;
 
-uniform sampler2D uShadowMap;
+uniform sampler2DShadow uShadowMap;
 uniform int   uShadowEnabled;
 uniform float uShadowBias;
 uniform float uShadowTexel;
@@ -114,12 +114,11 @@ float shadowFactor(vec3 N) {
     float radius = float(uPCFRadius) * 3.0;   // 2 -> 约 6 texel，树影边缘更软
 
     float sum = 0.0;
-    for (int i = 0; i < 16; ++i) {
+    for (int i = 0; i < 12; ++i) {
         vec2 offset = rot * kPoissonDisk[i] * radius;
-        float d = texture(uShadowMap, proj.xy + offset * uShadowTexel).r;
-        sum += (proj.z - bias > d) ? 0.0 : 1.0;
+        sum += texture(uShadowMap, vec3(proj.xy + offset * uShadowTexel, proj.z - bias));
     }
-    return sum / 16.0;
+    return sum / 12.0;
 }
 
 // ---- 由屏幕空间导数重建 TBN，把切线空间法线贴图转回世界空间 ----

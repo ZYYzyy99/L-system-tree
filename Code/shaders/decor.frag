@@ -16,7 +16,7 @@ uniform vec3  uGroundAmbient;
 // 雾相关 uniform（颜色/密度/体积雾等）统一由下方 fog.glsl 的 include 提供
 uniform float uExposure;
 
-uniform sampler2D uShadowMap;
+uniform sampler2DShadow uShadowMap;
 uniform int   uShadowEnabled;
 uniform float uShadowBias;
 uniform float uShadowTexel;
@@ -91,12 +91,11 @@ float shadowFactor(vec3 N) {
     mat2 rot = mat2(c, -s, s, c);
     float radius = float(uPCFRadius) * 3.0;
     float sum = 0.0;
-    for (int i = 0; i < 16; ++i) {
+    for (int i = 0; i < 12; ++i) {
         vec2 offset = rot * kPoissonDisk[i] * radius;
-        float d = texture(uShadowMap, proj.xy + offset * uShadowTexel).r;
-        sum += (proj.z - bias > d) ? 0.0 : 1.0;
+        sum += texture(uShadowMap, vec3(proj.xy + offset * uShadowTexel, proj.z - bias));
     }
-    return sum / 16.0;
+    return sum / 12.0;
 }
 
 #include "fog.glsl"

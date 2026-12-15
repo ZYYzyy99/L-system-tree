@@ -1,0 +1,27 @@
+{
+  "seed": 1234,
+  "tree_height": 5.28191,
+  "tree_radius": 3.05232,
+  "sun_dir": [0.48795, 0.78072, 0.39036],
+  "exposure": 0.62,
+  "wind": 0,
+  "season_speed": 0,
+  "images": [
+    {"file": "sun-wide-spring.png", "season": 0, "shot": "sun-wide", "fps": 961.908, "camera_target": [0,8.18696,0], "camera_distance": 7.30658, "camera_yaw": -125.538, "camera_pitch": -46.2942},
+    {"file": "shade-wide-spring.png", "season": 0, "shot": "shade-wide", "fps": 627.117, "camera_target": [-0.0595694,2.64096,0.0227106], "camera_distance": 9.15695, "camera_yaw": 54.4623, "camera_pitch": 12},
+    {"file": "leaf-backlit-spring.png", "season": 0, "shot": "leaf-backlit", "fps": 853.388, "camera_target": [0,4.48962,0], "camera_distance": 6.10464, "camera_yaw": -125.538, "camera_pitch": -46.2942},
+    {"file": "ground-spring.png", "season": 0, "shot": "ground", "fps": 1039.61, "camera_target": [0,0.55,0], "camera_distance": 4.42586, "camera_yaw": 25, "camera_pitch": 2},
+    {"file": "sun-wide-summer.png", "season": 1, "shot": "sun-wide", "fps": 1000.9, "camera_target": [0,8.18696,0], "camera_distance": 6.44007, "camera_yaw": -126.469, "camera_pitch": -55.1012},
+    {"file": "shade-wide-summer.png", "season": 1, "shot": "shade-wide", "fps": 674.582, "camera_target": [-0.0595694,2.64096,0.0227106], "camera_distance": 9.15695, "camera_yaw": 53.5308, "camera_pitch": 12},
+    {"file": "leaf-backlit-summer.png", "season": 1, "shot": "leaf-backlit", "fps": 728.491, "camera_target": [0,4.48962,0], "camera_distance": 6.10464, "camera_yaw": -126.469, "camera_pitch": -55.1012},
+    {"file": "ground-summer.png", "season": 1, "shot": "ground", "fps": 1176.89, "camera_target": [0,0.55,0], "camera_distance": 4.42586, "camera_yaw": 25, "camera_pitch": 2},
+    {"file": "sun-wide-autumn.png", "season": 2, "shot": "sun-wide", "fps": 1162.25, "camera_target": [0,8.18696,0], "camera_distance": 11.4, "camera_yaw": -121.522, "camera_pitch": -27.6019},
+    {"file": "shade-wide-autumn.png", "season": 2, "shot": "shade-wide", "fps": 646.914, "camera_target": [-0.0595694,2.64096,0.0227106], "camera_distance": 9.15695, "camera_yaw": 58.4778, "camera_pitch": 12},
+    {"file": "leaf-backlit-autumn.png", "season": 2, "shot": "leaf-backlit", "fps": 882.613, "camera_target": [0,4.48962,0], "camera_distance": 6.10464, "camera_yaw": -121.522, "camera_pitch": -27.6019},
+    {"file": "ground-autumn.png", "season": 2, "shot": "ground", "fps": 1004.12, "camera_target": [0,0.55,0], "camera_distance": 4.42586, "camera_yaw": 25, "camera_pitch": 2},
+    {"file": "sun-wide-winter.png", "season": 3, "shot": "sun-wide", "fps": 1146, "camera_target": [0,8.18696,0], "camera_distance": 13.1922, "camera_yaw": -130.126, "camera_pitch": -23.602},
+    {"file": "shade-wide-winter.png", "season": 3, "shot": "shade-wide", "fps": 897.827, "camera_target": [-0.0595694,2.64096,0.0227106], "camera_distance": 9.15695, "camera_yaw": 49.8739, "camera_pitch": 12},
+    {"file": "leaf-backlit-winter.png", "season": 3, "shot": "leaf-backlit", "fps": 954.654, "camera_target": [0,4.48962,0], "camera_distance": 6.10464, "camera_yaw": -130.126, "camera_pitch": -23.602},
+    {"file": "ground-winter.png", "season": 3, "shot": "ground", "fps": 1120.7, "camera_target": [0,0.55,0], "camera_distance": 4.42586, "camera_yaw": 25, "camera_pitch": 2}
+  ]
+}

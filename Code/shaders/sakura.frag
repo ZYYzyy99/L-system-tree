@@ -1,7 +1,7 @@
 #version 330 core
 in vec2 vUV;
 in vec4 vShadow;
-uniform sampler2D uShadowMap;
+uniform sampler2DShadow uShadowMap;
 uniform int uShadowEnabled;
 uniform float uShadowTexel;
 in float vTint;
@@ -35,7 +35,7 @@ void main() {
         vec3 q = vShadow.xyz/vShadow.w*0.5 + 0.5;
         for (int i=-1; i<=1; ++i)
             for (int j=-1; j<=1; ++j)
-                shade += step(texture(uShadowMap, q.xy + vec2(i,j)*uShadowTexel).r, q.z-0.0015)/9.0;
+                shade += (1.0 - texture(uShadowMap, vec3(q.xy + vec2(i,j)*uShadowTexel, q.z-0.0015)))/9.0;
     }
     FragColor = vec4(atmosphere(color*light*mix(vec3(1),vec3(0.78,0.67,0.81),shade),vWorldPos),1.0);
 }

@@ -28,8 +28,9 @@ float mistSelfShade(vec3 p) {
 float mistLightAt(vec3 uvz) {
     if (uShadowEnabled == 0) return 1.0;
     if (any(lessThan(uvz, vec3(0.0))) || any(greaterThan(uvz, vec3(1.0)))) return 1.0;
-    float d = textureLod(uShadowMap, uvz.xy, 0.0).r;
-    return mix(0.35, 1.0, smoothstep(uvz.z - 0.004, uvz.z + 0.002, d));
+    // 硬件 sampler2DShadow 2x2 双线性 PCF：雾内阴影过渡更柔和且无额外采样开销
+    float lit = texture(uShadowMap, vec3(uvz.xy, uvz.z - 0.0015));
+    return mix(0.35, 1.0, lit);
 }
 
 vec3 atmosphere(vec3 rgb, vec3 world) {
