@@ -1,0 +1,8 @@
+{
+  "images": [
+    {"file": "dawn-shafts.png", "hour": 6.75, "ms": 4.6377, "fps": 215.624},
+    {"file": "sunset-autumn-shafts.png", "hour": 17.2, "ms": 3.6149, "fps": 276.633},
+    {"file": "summer-backlit-shafts.png", "hour": 9, "ms": 3.6207, "fps": 276.19},
+    {"file": "moonbeams-night.png", "hour": 21.4, "ms": 3.5445, "fps": 282.127}
+  ]
+}

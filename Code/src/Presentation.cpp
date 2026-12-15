@@ -139,6 +139,9 @@ void Presentation::draw(Camera& camera) {
                 ImGui::SliderFloat("Height", &fog.height, 0.2f, 8.f, "%.2f", ImGuiSliderFlags_AlwaysClamp);
             }
             if (fog.dynamic) ImGui::SliderFloat("Speed", &fog.speed, 0, 2.f);
+            ImGui::Checkbox("God rays (light shafts)", &fog.godRays);
+            if (fog.godRays)
+                ImGui::SliderFloat("Ray intensity", &fog.rayStrength, 0.f, 2.0f, "%.2f", ImGuiSliderFlags_AlwaysClamp);
             if (ImGui::Button("Reset fog")) fog = FogSettings{};
         }
         ImGui::TextDisabled("H  Hide UI     R  Reset view");

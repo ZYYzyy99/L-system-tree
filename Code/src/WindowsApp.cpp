@@ -724,6 +724,94 @@ bool WindowsApp::captureDayNight(const std::string& directory) {
     return true;
 }
 
+bool WindowsApp::captureGodRays(const std::string& directory) {
+    namespace fs = std::filesystem;
+    const fs::path folder(directory);
+    if (fs::exists(folder) && !fs::is_empty(folder)) {
+        std::fprintf(stderr, "[Capture] choose an empty output directory\n");
+        return false;
+    }
+    fs::create_directories(folder);
+
+    params_ = LSystemParams{};
+    showLeaves_ = true;
+    decorEnabled_ = true;
+    shadows_ = true;
+    season_.speed = 0.0f;
+    windSpeed_ = 0.0f;
+    windTime_ = 3.7f;
+    presentation_.fog.enabled = true;
+    presentation_.fog.godRays = true;
+    presentation_.fog.rayStrength = 0.95f;
+    presentation_.dayNight.autoCycle = false;
+    tree_.rebuild(params_);
+    buildDecor();
+    buildGrass();
+
+    int w = 0, h = 0;
+    glfwGetFramebufferSize(window_, &w, &h);
+
+    struct GRShot {
+        const char* file;
+        float hour;
+        float seasonPhase;
+        float pitchDeg;
+        float distScale;
+        float targetY;
+        float yawOffsetDeg;
+    };
+    const float r = tree_.radius();
+    const GRShot shots[] = {
+        {"dawn-shafts.png",          6.75f, 1.0f,  -4.0f, 2.75f, 2.2f,  14.0f},
+        {"sunset-autumn-shafts.png",17.20f, 2.0f,  -5.0f, 2.75f, 2.2f, -16.0f},
+        {"summer-backlit-shafts.png", 9.00f, 1.0f, -18.0f, 2.30f, 2.9f,   8.0f},
+        {"moonbeams-night.png",     21.40f, 1.0f, -14.0f, 2.60f, 2.6f,  12.0f},
+    };
+
+    std::ofstream record(folder / "capture.json");
+    record << "{\n  \"images\": [\n";
+    bool first = true;
+
+    for (const GRShot& s : shots) {
+        season_.setPhase(s.seasonPhase);
+        presentation_.dayNight.timeOfDay = s.hour;
+        const SeasonLook look = seasonLook(season_.indexA());
+        const DayNightState dn = evaluateDayNight(look, s.hour, winterWeight());
+        // 逆光偏侧取景：相机放在树背光侧，略偏离主光轴以清晰展现穿过树冠缝隙的斜射光束
+        const float lightAzDeg = glm::degrees(std::atan2(dn.activeLightDir.x, dn.activeLightDir.z));
+        camera_.target   = glm::vec3(0.0f, s.targetY, 0.0f);
+        camera_.distance = r * s.distScale;
+        camera_.yawDeg   = lightAzDeg + 180.0f + s.yawOffsetDeg;
+        camera_.pitchDeg = s.pitchDeg;
+        snowIntensity_   = winterWeight();
+
+        for (int i = 0; i < 6; ++i) { glfwPollEvents(); render(); }
+        glFinish();
+        constexpr int kFrames = 20;
+        std::vector<double> ms;
+        ms.reserve(kFrames);
+        for (int i = 0; i < kFrames; ++i) {
+            const double t0 = glfwGetTime();
+            glfwPollEvents();
+            render();
+            glFinish();
+            ms.push_back((glfwGetTime() - t0) * 1000.0);
+        }
+        std::sort(ms.begin(), ms.end());
+        const double med = ms[kFrames / 2];
+
+        if (!saveFramebufferPng((folder / s.file).string(), w, h)) return false;
+        if (!first) record << ",\n";
+        first = false;
+        record << "    {\"file\": \"" << s.file << "\", \"hour\": " << s.hour
+               << ", \"ms\": " << med << ", \"fps\": " << (1000.0 / std::max(med, 1e-6)) << "}";
+        glfwSwapBuffers(window_);
+    }
+    record << "\n  ]\n}\n";
+    presentation_.dayNight.timeOfDay = 10.0f;
+    return true;
+}
+
 void WindowsApp::handleInput(float) {
     if (ui_.wantsMouse()) { dragging_ = false; return; }
 
@@ -768,13 +856,20 @@ void WindowsApp::applyLighting(const Shader& sh, const SeasonLook& look, const D
 void WindowsApp::applyFog(const Shader& sh, const DayNightState& dn) const {
     sh.set("uFogColor", dn.fogColor);
     const auto& fog = presentation_.fog;
-    sh.set("uFogDensity", fog.strength(season_, snowIntensity_, windTime_, presentation_.dayNight.timeOfDay));
+    const float density = fog.strength(season_, snowIntensity_, windTime_, presentation_.dayNight.timeOfDay);
+    sh.set("uFogDensity", density);
     sh.set("uMistTime", fog.dynamic ? windTime_ * fog.speed : 0.f);
     sh.set("uFogHeight", fog.height);
     sh.set("uMistAmount", fog.low ? fog.volume : 0.f);
     sh.set("uMistRange", fog.range);
     sh.set("uVolume", 5);
     sh.set("uMistWind", kWindDir * (0.65f + 0.24f * windSpeed_));
+
+    // 穿过树冠的体积光束：雾气开启时略微增亮散射，关雾时也支持独立呈现丁达尔光束
+    const float mistBoost = fog.enabled ? (1.0f + std::min(density * 24.0f, 0.50f)) : 1.0f;
+    sh.set("uGodRayStrength", (fog.godRays && shadows_) ? (fog.rayStrength * mistBoost) : 0.0f);
+    sh.set("uShaftTop", tree_.height() + 1.8f);
+    sh.set("uShaftRadius", std::max(tree_.radius() * 3.1f, 9.5f));
 }
 
 void WindowsApp::shadowPass(const glm::mat4& lightMat, const SeasonLook& look, int indexA) {

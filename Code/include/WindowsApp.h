@@ -35,6 +35,7 @@ public:
     bool captureDemo(const std::string& directory);     // 四季镜头 + 雾演示（可选层）
     bool captureLighting(const std::string& directory); // 光照验收：四季 × 固定机位，含 FPS
     bool captureDayNight(const std::string& directory); // 昼夜交替与月亮星空验收截图
+    bool captureGodRays(const std::string& directory);  // 穿过树冠的体积光束（丁达尔光柱）验收截图
     void run();
     void setWindSpeed(float speed) { windSpeed_ = speed; }   // --wind 命令行（capture 模式）用
     void setDecorEnabled(bool on) { decorEnabled_ = on; }    // --no-decor：A/B 对比用
