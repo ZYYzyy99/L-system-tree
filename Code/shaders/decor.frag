@@ -1,6 +1,6 @@
 #version 330 core
 // 环境点缀片元着色：石头（石纹 + 苔藓）、灌木（叶团）、野花（调色板花瓣）
-// 光照 / PCF 阴影 / 雾 / ACES + gamma + 饱和度，与 mesh.frag、grass.frag 完全同一条流水线
+// 光照 / PCF 阴影 / 雾 / ACES + gamma + 饱和度，与 mesh.frag 完全同一条流水线
 in vec3 vWorldPos;
 in vec3 vNormal;
 in vec2 vUV;
@@ -69,7 +69,7 @@ vec3 tonemapACES(vec3 x) {
     return clamp((x * (a * x + b)) / (x * (c * x + d) + e), 0.0, 1.0);
 }
 
-// ---- 旋转 Poisson disk 软阴影（与 mesh/leaf/grass 同款，让点缀接收树冠阴影） ----
+// ---- 旋转 Poisson disk 软阴影（与 mesh/leaf 同款，让点缀接收树冠阴影） ----
 const vec2 kPoissonDisk[16] = vec2[16](
     vec2(-0.94201624, -0.39906216), vec2( 0.94558609, -0.76890725),
     vec2(-0.09418410, -0.92938870), vec2( 0.34495938,  0.29387760),

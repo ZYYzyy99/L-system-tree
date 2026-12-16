@@ -6,6 +6,7 @@
 
 #include <GLFW/glfw3.h>
 
+#include <cmath>
 #include <filesystem>
 #include <random>
 
@@ -25,7 +26,7 @@ void loadChineseFont(ImGuiIO& io) {
     }
     if (!fontPath) return;
 
-    // 常用简体中文 + 本界面全部 367 个汉字与符号（保证零问号、秒启动）
+    // 常用简体中文 + 本界面全部汉字与符号（保证零问号、秒启动）
     static ImVector<ImWchar> ranges;
     ranges.clear();
     ImFontGlyphRangesBuilder builder;
@@ -39,7 +40,14 @@ void loadChineseFont(ImGuiIO& io) {
         "展开幅显示朵大小成新留当前参更换棵恢复默认设置日风重存截图场速强联三摆草丛散斜起伏程序山纯平景"
         "物贴裸土周围圆盘范关闭边缘羽壤向过渡柔和宽块旁然境点缀森头在上绘量表尺寸排不并步型心四季积节流"
         "转清渲染操作说明实时阴影提鼠标左拖滚轮格播运镜隐藏气天晨渐浓增深凉继续暂停止循画或可接管交替白"
-        "黄昏刻间秒出正午光束降漂移基础团区丁达尔穿透反捷");
+        "黄昏刻间秒出正午光束降漂移基础团区丁达尔穿透反捷"
+        // 合并后的 Environment / Time / System 面板新增文案
+        "系统全部回到默认状态将树形季节时间天气风速点缀森林相机程序启动时的状态环境"
+        "季节流转大气光束与天气体积雾动态漂移基础浓度团强区范围层速度丁达尔穿透树冠"
+        "降雨效果雨丝水洼反光重置参数显示石头灌木野花当前绘制点缀分布半径尺寸倍率重新随机分布"
+        "开启周边程序化森林林木棵原型中心空地外缘最小最大树木缩放生成"
+        "时间季节流转速度进度春季夏季秋季冬季昼夜交替当前时刻清晨白昼黄昏夜晚小时自动循环日出正午日落深夜"
+        "渲染与操作说明开启实时软阴影操作提示鼠标左键拖动环绕视角滚轮缩放空格播放四季运镜隐藏面板开关雾气");
     builder.BuildRanges(&ranges);
 
     ImFontConfig cfg;
@@ -91,12 +99,11 @@ void DebugUI::endFrame() {
 
 bool DebugUI::wantsMouse() const { return ImGui::GetIO().WantCaptureMouse; }
 
-bool DebugUI::draw(LSystemParams& p, SeasonCycle& season, bool& shadows,
+bool DebugUI::draw(LSystemParams& p, SeasonCycle& season, Presentation& presentation, bool& shadows,
                    bool& showLeaves, bool& resetView, bool& screenshot,
                    int branches, int leaves, float fps, float& windSpeed,
                    int fallingCount, int settledCount, bool& addLeafPile, bool& clearLeafPile,
-                   float& soilRadius, float& soilFeather,
-                   float& grassDensity, float& grassHeight, float& terrainRelief,
+                   float& terrainRelief,
                    DecorParams& decor, bool& decorEnabled,
                    int decorRocks, int decorShrubs, int decorFlowers,
                    ForestParams& forest, bool& forestEnabled, int forestTrees) {
@@ -132,6 +139,7 @@ bool DebugUI::draw(LSystemParams& p, SeasonCycle& season, bool& shadows,
                 dirty = true;
             }
             ImGui::SetItemTooltip("保持同一随机种子与机位，一键对比各优化阶段效果。");
+
         } else {
             ImGui::TextDisabled("春盛花 / 晚春落樱长叶 / 夏绿 / 秋红叶 / 冬雪");
         }
@@ -163,11 +171,9 @@ bool DebugUI::draw(LSystemParams& p, SeasonCycle& season, bool& shadows,
             showLeaves = true;
             resetView = true;
             windSpeed = 2.2f;   // 恢复秋日微风
-            soilRadius = 0.0f; soilFeather = 0.12f;
-            grassDensity = 75.0f; grassHeight = 0.45f;
             terrainRelief = 1.0f;
             clearLeafPile = true;
-            decor = DecorParams{};
+            decor = DecorParams{};                       // 环境面板
             decorEnabled = true;
             dirty = true;
         }
@@ -177,31 +183,49 @@ bool DebugUI::draw(LSystemParams& p, SeasonCycle& season, bool& shadows,
         if (ImGui::Button("保存截图 (P)")) screenshot = true;
     }
 
-    if (ImGui::CollapsingHeader("风场控制", ImGuiTreeNodeFlags_DefaultOpen)) {
+    if (ImGui::CollapsingHeader("环境")) {
         ImGui::PushItemWidth(185.0f);
         ImGui::SliderFloat("风速强度", &windSpeed, 0.0f, 12.0f, "%.1f m/s");
-        ImGui::SetItemTooltip("联动树冠三级风摆、草丛野花摇曳、落叶飘散与雨雪斜率（0 = 无风）。");
-        ImGui::PopItemWidth();
-    }
-
-    if (ImGui::CollapsingHeader("地形与草地")) {
-        ImGui::PushItemWidth(185.0f);
+        ImGui::SetItemTooltip("联动树冠风摆、灌木野花摇曳、落叶飘散与雨雪斜率（0 = 无风）。");
         ImGui::SliderFloat("地形起伏倍率", &terrainRelief, 0.0f, 2.0f, "%.2fx");
         ImGui::SetItemTooltip("程序化 FBM 山丘高度倍率（0 = 纯平面，全场景物体自动重新贴地）。");
-        ImGui::SliderFloat("树根裸土半径", &soilRadius, 0.0f, 8.0f, "%.1f m");
-        ImGui::SetItemTooltip("树根周围裸土与圆盘草地范围（0 = 关闭）。");
-        ImGui::BeginDisabled(soilRadius <= 0.0f);
-        ImGui::SliderFloat("裸土边缘羽化", &soilFeather, 0.0f, 1.0f, "%.2f");
-        ImGui::SetItemTooltip("土壤边缘向草地过渡的柔和宽度。");
-        ImGui::EndDisabled();
-        ImGui::SliderFloat("草簇密度", &grassDensity, 0.0f, 120.0f, "%.0f /m²");
-        ImGui::SetItemTooltip("树根、石块与灌木旁的自然丛生草簇密度（0 = 关闭）。");
-        ImGui::SliderFloat("草叶高度", &grassHeight, 0.10f, 0.80f, "%.2f m");
-        ImGui::SetItemTooltip("草丛叶片的最大高度。");
         ImGui::PopItemWidth();
-    }
 
-    if (ImGui::CollapsingHeader("环境点缀与森林")) {
+        ImGui::Separator();
+        ImGui::TextDisabled("3D 落叶堆积：%d 片", settledCount);
+        if (ImGui::Button("叠加落叶堆 (+350)")) addLeafPile = true;
+        if (settledCount > 0) {
+            ImGui::SameLine();
+            if (ImGui::Button("清空落叶堆")) clearLeafPile = true;
+        }
+
+        ImGui::Separator();
+        ImGui::TextDisabled("大气、光束与天气");
+        FogSettings& fog = presentation.fog;
+        ImGui::Checkbox("开启雾气 [F]", &fog.enabled);
+        ImGui::SameLine();
+        ImGui::Checkbox("联动季节与降雪", &fog.seasonal);
+        ImGui::Checkbox("3D 体积雾", &fog.low);
+        ImGui::SameLine();
+        ImGui::Checkbox("动态漂移", &fog.dynamic);
+        ImGui::PushItemWidth(185.0f);
+        ImGui::SliderFloat("基础雾浓度", &fog.density, 0, 0.045f, "%.4f", ImGuiSliderFlags_AlwaysClamp);
+        if (fog.low) {
+            ImGui::SliderFloat("雾团强度", &fog.volume, 0, 2.5f, "%.2f", ImGuiSliderFlags_AlwaysClamp);
+            ImGui::SliderFloat("雾区范围", &fog.range, 6.f, 40.f, "%.0f m", ImGuiSliderFlags_AlwaysClamp);
+            ImGui::SliderFloat("雾层高度", &fog.height, 0.2f, 8.f, "%.2f m", ImGuiSliderFlags_AlwaysClamp);
+        }
+        if (fog.dynamic) ImGui::SliderFloat("雾漂移速度", &fog.speed, 0, 2.f);
+        ImGui::Checkbox("丁达尔光束 (穿透树冠)", &fog.godRays);
+        if (fog.godRays)
+            ImGui::SliderFloat("光束强度", &fog.rayStrength, 0.f, 2.0f, "%.2f", ImGuiSliderFlags_AlwaysClamp);
+        ImGui::Checkbox("降雨效果 (雨丝 + 水洼反光)", &fog.rain);
+        if (fog.rain)
+            ImGui::SliderFloat("降雨强度", &fog.rainIntensity, 0.1f, 1.0f, "%.2f", ImGuiSliderFlags_AlwaysClamp);
+        ImGui::PopItemWidth();
+        if (ImGui::Button("重置大气参数")) fog = FogSettings{};
+
+        ImGui::Separator();
         ImGui::Checkbox("显示石头、灌木与野花", &decorEnabled);
         ImGui::SetItemTooltip("在起伏地形上随机分布鹅卵石、灌木丛与野花。");
         ImGui::TextDisabled("当前绘制：石头 %d   灌木 %d   野花 %d",
@@ -245,7 +269,8 @@ bool DebugUI::draw(LSystemParams& p, SeasonCycle& season, bool& shadows,
         ImGui::EndDisabled();
     }
 
-    if (ImGui::CollapsingHeader("四季与落叶堆积")) {
+    if (ImGui::CollapsingHeader("时间")) {
+        ImGui::TextDisabled("季节流转");
         ImGui::PushItemWidth(185.0f);
         ImGui::SliderFloat("季节流转速度", &season.speed, 0.0f, 0.5f, "%.3f /s");
         float phase = season.phase();
@@ -261,12 +286,34 @@ bool DebugUI::draw(LSystemParams& p, SeasonCycle& season, bool& shadows,
         if (ImGui::Button("秋季")) season.setPhase(2.0f);
         ImGui::SameLine();
         if (ImGui::Button("冬季")) season.setPhase(3.0f);
-        ImGui::TextDisabled("3D 落叶堆积：%d 片", settledCount);
-        if (ImGui::Button("叠加落叶堆 (+350)")) addLeafPile = true;
-        if (settledCount > 0) {
+
+        ImGui::Separator();
+        ImGui::TextDisabled("昼夜交替");
+        DayNightSettings& dn = presentation.dayNight;
+        const float h = std::fmod(std::fmod(dn.timeOfDay, 24.f) + 24.f, 24.f);
+        const int hh = (int)h;
+        const int mm = (int)((h - (float)hh) * 60.f);
+        const char* dayPhase = (h >= 5.5f && h < 8.0f)   ? "清晨"
+                             : (h >= 8.0f && h < 16.5f)  ? "白昼"
+                             : (h >= 16.5f && h < 19.2f) ? "黄昏"
+                                                         : "夜晚";
+        ImGui::Text("当前时刻：%02d:%02d（%s）", hh, mm, dayPhase);
+        ImGui::PushItemWidth(185.0f);
+        ImGui::SliderFloat("时间 (小时)", &dn.timeOfDay, 0.f, 24.f, "%.2f h", ImGuiSliderFlags_AlwaysClamp);
+        ImGui::PopItemWidth();
+        ImGui::Checkbox("自动昼夜循环", &dn.autoCycle);
+        if (dn.autoCycle) {
             ImGui::SameLine();
-            if (ImGui::Button("清空落叶堆")) clearLeafPile = true;
+            ImGui::SetNextItemWidth(115.f);
+            ImGui::SliderFloat("小时/秒", &dn.speed, 0.05f, 3.0f, "%.2f");
         }
+        if (ImGui::Button("日出"))   { dn.timeOfDay = 6.55f; dn.autoCycle = false; }
+        ImGui::SameLine();
+        if (ImGui::Button("正午"))   { dn.timeOfDay = 10.0f; dn.autoCycle = false; }
+        ImGui::SameLine();
+        if (ImGui::Button("日落"))   { dn.timeOfDay = 17.45f; dn.autoCycle = false; }
+        ImGui::SameLine();
+        if (ImGui::Button("深夜"))   { dn.timeOfDay = 23.0f; dn.autoCycle = false; }
     }
 
     if (ImGui::CollapsingHeader("渲染与操作说明")) {

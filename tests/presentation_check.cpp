@@ -42,4 +42,23 @@ int main() {
     CHECK(demo.fog.strength(season, 1, 2) != demo.fog.strength(season, 1, 0));
     demo.fog.enabled = false;
     CHECK(demo.fog.strength(season, 1, 2) == 0);
+
+    // resetAll(): 恢复到 Presentation 的启动默认值，并停止演示与镜头运动
+    demo.fog.rain = true;
+    demo.dayNight.timeOfDay = 3.25f;
+    demo.dayNight.autoCycle = true;
+    demo.resetAll();
+    CHECK(demo.fog.enabled);
+    CHECK(!demo.fog.rain);
+    CHECK(demo.fog.strength(season, 0, 0) > 0);
+    CHECK(demo.dayNight.timeOfDay == DayNightSettings{}.timeOfDay);
+    CHECK(!demo.dayNight.autoCycle);
+
+    demo.setHome(camera);
+    demo.toggle();
+    demo.update(1.f, camera, season);
+    demo.resetAll();
+    const auto cameraPos = camera.position();
+    demo.update(2.f, camera, season);
+    CHECK(camera.position() == cameraPos);
 }

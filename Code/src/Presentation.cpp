@@ -35,6 +35,18 @@ void Presentation::cancel() {
     active = paused = orbit = zoom = false;
 }
 
+void Presentation::resetAll() {
+    fog = FogSettings{};
+    dayNight = DayNightSettings{};
+    cancel();
+    loop = true;
+    seasons = true;
+    elapsed = 0;
+    rate = 10;
+    amplitude = 0.22f;
+    zoomTime = 0;
+}
+
 void Presentation::toggle() {
     if (active) {
         if (elapsed >= duration) elapsed = 0;
@@ -83,10 +95,10 @@ void Presentation::update(float dt, Camera& camera, SeasonCycle& season) {
     }
 }
 
-void Presentation::draw(Camera& camera) {
+void Presentation::draw(Camera& camera, bool& resetAll) {
     ImGui::SetNextWindowPos(ImVec2(ImGui::GetIO().DisplaySize.x - 12, 12), ImGuiCond_FirstUseEver, ImVec2(1, 0));
     ImGui::SetNextWindowSizeConstraints(ImVec2(335, 0), ImVec2(400, 620));
-    if (ImGui::Begin("镜头演示与大气环境", nullptr, ImGuiWindowFlags_AlwaysAutoResize)) {
+    if (ImGui::Begin("系统", nullptr, ImGuiWindowFlags_AlwaysAutoResize)) {
         if (ImGui::Button(!active ? "播放四季演示 [空格]" : paused ? "继续演示 [空格]" : "暂停演示 [空格]")) toggle();
         ImGui::SameLine();
         if (ImGui::Button("停止")) { if (active) camera = base; cancel(); }
@@ -102,53 +114,11 @@ void Presentation::draw(Camera& camera) {
             if (ImGui::Checkbox("自动推拉", &zoom)) { zoomBase = camera.distance; zoomTime = 0; }
             ImGui::SliderFloat("推拉幅度", &amplitude, 0, 0.48f);
         }
-        if (ImGui::CollapsingHeader("昼夜交替", ImGuiTreeNodeFlags_DefaultOpen)) {
-            const float h = std::fmod(std::fmod(dayNight.timeOfDay, 24.f) + 24.f, 24.f);
-            const int hh = (int)h;
-            const int mm = (int)((h - (float)hh) * 60.f);
-            const char* phase = (h >= 5.5f && h < 8.0f)   ? "清晨"
-                              : (h >= 8.0f && h < 16.5f)  ? "白昼"
-                              : (h >= 16.5f && h < 19.2f) ? "黄昏"
-                                                          : "夜晚";
-            ImGui::Text("当前时刻：%02d:%02d（%s）", hh, mm, phase);
-            ImGui::SliderFloat("时间 (小时)", &dayNight.timeOfDay, 0.f, 24.f, "%.2f h", ImGuiSliderFlags_AlwaysClamp);
-            ImGui::Checkbox("自动昼夜循环", &dayNight.autoCycle);
-            if (dayNight.autoCycle) {
-                ImGui::SameLine();
-                ImGui::SetNextItemWidth(115.f);
-                ImGui::SliderFloat("小时/秒", &dayNight.speed, 0.05f, 3.0f, "%.2f");
-            }
-            if (ImGui::Button("日出")) { dayNight.timeOfDay = 6.55f; dayNight.autoCycle = false; }
-            ImGui::SameLine();
-            if (ImGui::Button("正午")) { dayNight.timeOfDay = 10.0f; dayNight.autoCycle = false; }
-            ImGui::SameLine();
-            if (ImGui::Button("日落")) { dayNight.timeOfDay = 17.45f; dayNight.autoCycle = false; }
-            ImGui::SameLine();
-            if (ImGui::Button("深夜")) { dayNight.timeOfDay = 23.0f; dayNight.autoCycle = false; }
+        ImGui::Separator();
+        if (ImGui::Button("全部回到默认状态")) {
+            resetAll = true;
         }
-        if (ImGui::CollapsingHeader("大气、光束与天气", ImGuiTreeNodeFlags_DefaultOpen)) {
-            ImGui::Checkbox("开启雾气 [F]", &fog.enabled);
-            ImGui::SameLine();
-            ImGui::Checkbox("联动季节与降雪", &fog.seasonal);
-            ImGui::Checkbox("3D 体积雾", &fog.low);
-            ImGui::SameLine();
-            ImGui::Checkbox("动态漂移", &fog.dynamic);
-            ImGui::SliderFloat("基础雾浓度", &fog.density, 0, 0.045f, "%.4f", ImGuiSliderFlags_AlwaysClamp);
-            if (fog.low) {
-                ImGui::SliderFloat("雾团强度", &fog.volume, 0, 2.5f, "%.2f", ImGuiSliderFlags_AlwaysClamp);
-                ImGui::SliderFloat("雾区范围", &fog.range, 6.f, 40.f, "%.0f m", ImGuiSliderFlags_AlwaysClamp);
-                ImGui::SliderFloat("雾层高度", &fog.height, 0.2f, 8.f, "%.2f m", ImGuiSliderFlags_AlwaysClamp);
-            }
-            if (fog.dynamic) ImGui::SliderFloat("雾漂移速度", &fog.speed, 0, 2.f);
-            ImGui::Checkbox("丁达尔光束 (穿透树冠)", &fog.godRays);
-            if (fog.godRays)
-                ImGui::SliderFloat("光束强度", &fog.rayStrength, 0.f, 2.0f, "%.2f", ImGuiSliderFlags_AlwaysClamp);
-            ImGui::Separator();
-            ImGui::Checkbox("降雨效果 (雨丝 + 水洼反光)", &fog.rain);
-            if (fog.rain)
-                ImGui::SliderFloat("降雨强度", &fog.rainIntensity, 0.1f, 1.0f, "%.2f", ImGuiSliderFlags_AlwaysClamp);
-            if (ImGui::Button("重置大气参数")) fog = FogSettings{};
-        }
+        ImGui::SetItemTooltip("将树形、季节、时间、天气、风速、点缀、森林与相机等全部恢复到程序启动时的状态。");
         ImGui::TextDisabled("快捷键：H 隐藏/显示界面   R 重置视角   F 开关雾气");
     }
     ImGui::End();

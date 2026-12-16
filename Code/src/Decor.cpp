@@ -438,14 +438,13 @@ void Decor::build(const DecorParams& p) {
     rockInst_.fill(0);
     shrubInst_.fill(0);
     flowerInst_ = 0;
-    grassAnchors_.clear();
     if (p.rocks <= 0 && p.shrubs <= 0 && p.flowers <= 0) return;
 
     std::mt19937 rng(p.seed | 1u);              // 种子 0 也给出稳定结果
     std::uniform_real_distribution<float> u01(0.0f, 1.0f);
     auto rnd = [&](float a, float b) { return a + (b - a) * u01(rng); };
 
-    const float inner = std::max(p.soilRadius + 0.30f, 1.4f);   // 土壤圈外才开始长
+    const float inner = 1.4f;   // 树根周边留空，避免点缀贴住树干
     const float outer = std::max(p.radius, inner + 1.2f);
     const float rockScale = std::max(p.rockScale, 0.1f);
 
@@ -479,7 +478,6 @@ void Decor::build(const DecorParams& p) {
                          yaw, u01(rng), 0.0f, u01(rng));
 
             occupied.push_back({q, foot * 0.95f});
-            grassAnchors_.push_back({q, foot * 0.92f, 0});
             ++rockCount_;
             --rocksLeft;
         }
@@ -505,7 +503,6 @@ void Decor::build(const DecorParams& p) {
                          u01(rng), 0.35f, u01(rng));   // 灌木摆幅比野花小
 
             occupied.push_back({q, 0.55f});
-            grassAnchors_.push_back({q, sxz * 0.65f, 1});
             ++shrubCount_;
             --shrubsLeft;
         }
@@ -530,7 +527,6 @@ void Decor::build(const DecorParams& p) {
                          u01(rng), 1.0f, u01(rng));      // sway=1：野花最软
 
             occupied.push_back({q, 0.09f});
-            grassAnchors_.push_back({q, 0.03f, 2});
             ++flowerCount_;
             --flowersLeft;
         }
