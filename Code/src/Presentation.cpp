@@ -84,72 +84,72 @@ void Presentation::update(float dt, Camera& camera, SeasonCycle& season) {
 }
 
 void Presentation::draw(Camera& camera) {
-    ImGui::SetNextWindowPos(ImVec2(ImGui::GetIO().DisplaySize.x - 12, 12), ImGuiCond_FirstUseEver, ImVec2(1,0));
-    ImGui::SetNextWindowSizeConstraints(ImVec2(312, 0), ImVec2(370, 550));
-    if (ImGui::Begin("Four seasons", nullptr, ImGuiWindowFlags_AlwaysAutoResize)) {
-        if (ImGui::Button(!active ? "Play demo [Space]" : paused ? "Resume [Space]" : "Pause [Space]")) toggle();
+    ImGui::SetNextWindowPos(ImVec2(ImGui::GetIO().DisplaySize.x - 12, 12), ImGuiCond_FirstUseEver, ImVec2(1, 0));
+    ImGui::SetNextWindowSizeConstraints(ImVec2(335, 0), ImVec2(400, 620));
+    if (ImGui::Begin("镜头演示与大气环境", nullptr, ImGuiWindowFlags_AlwaysAutoResize)) {
+        if (ImGui::Button(!active ? "播放四季演示 [空格]" : paused ? "继续演示 [空格]" : "暂停演示 [空格]")) toggle();
         ImGui::SameLine();
-        if (ImGui::Button("Stop")) { if (active) camera = base; cancel(); }
-        ImGui::Checkbox("Loop", &loop);
+        if (ImGui::Button("停止")) { if (active) camera = base; cancel(); }
+        ImGui::Checkbox("循环播放", &loop);
         ImGui::SameLine();
-        ImGui::Checkbox("Auto seasons", &seasons);
+        ImGui::Checkbox("自动四季轮换", &seasons);
         if (active) {
-            if (ImGui::SliderFloat("Timeline", &elapsed, 0, duration, "%.1f / 40 s", ImGuiSliderFlags_AlwaysClamp)) paused = true;
-            ImGui::TextDisabled("Drag scene or scroll to take control");
-        } else if (ImGui::CollapsingHeader("Camera motion")) {
-            ImGui::Checkbox("Auto orbit", &orbit);
-            ImGui::SliderFloat("Rotation", &rate, -30, 30, "%.1f deg/s");
-            if (ImGui::Checkbox("Auto zoom", &zoom)) { zoomBase = camera.distance; zoomTime = 0; }
-            ImGui::SliderFloat("Zoom range", &amplitude, 0, 0.48f);
+            if (ImGui::SliderFloat("演示进度", &elapsed, 0, duration, "%.1f / 40 s", ImGuiSliderFlags_AlwaysClamp)) paused = true;
+            ImGui::TextDisabled("拖动画面或滚动滚轮可随时接管镜头");
+        } else if (ImGui::CollapsingHeader("镜头自动运动")) {
+            ImGui::Checkbox("自动环绕", &orbit);
+            ImGui::SliderFloat("环绕角速度", &rate, -30, 30, "%.1f °/s");
+            if (ImGui::Checkbox("自动推拉", &zoom)) { zoomBase = camera.distance; zoomTime = 0; }
+            ImGui::SliderFloat("推拉幅度", &amplitude, 0, 0.48f);
         }
-        if (ImGui::CollapsingHeader("Day & Night", ImGuiTreeNodeFlags_DefaultOpen)) {
+        if (ImGui::CollapsingHeader("昼夜交替", ImGuiTreeNodeFlags_DefaultOpen)) {
             const float h = std::fmod(std::fmod(dayNight.timeOfDay, 24.f) + 24.f, 24.f);
             const int hh = (int)h;
             const int mm = (int)((h - (float)hh) * 60.f);
-            const char* phase = (h >= 5.5f && h < 8.0f)   ? "Dawn"
-                              : (h >= 8.0f && h < 16.5f)  ? "Day"
-                              : (h >= 16.5f && h < 19.2f) ? "Sunset"
-                                                          : "Night";
-            ImGui::Text("Clock: %02d:%02d  (%s)", hh, mm, phase);
-            ImGui::SliderFloat("Time (h)", &dayNight.timeOfDay, 0.f, 24.f, "%.2f h", ImGuiSliderFlags_AlwaysClamp);
-            ImGui::Checkbox("Auto cycle", &dayNight.autoCycle);
+            const char* phase = (h >= 5.5f && h < 8.0f)   ? "清晨"
+                              : (h >= 8.0f && h < 16.5f)  ? "白昼"
+                              : (h >= 16.5f && h < 19.2f) ? "黄昏"
+                                                          : "夜晚";
+            ImGui::Text("当前时刻：%02d:%02d（%s）", hh, mm, phase);
+            ImGui::SliderFloat("时间 (小时)", &dayNight.timeOfDay, 0.f, 24.f, "%.2f h", ImGuiSliderFlags_AlwaysClamp);
+            ImGui::Checkbox("自动昼夜循环", &dayNight.autoCycle);
             if (dayNight.autoCycle) {
                 ImGui::SameLine();
-                ImGui::SetNextItemWidth(120.f);
-                ImGui::SliderFloat("h/s", &dayNight.speed, 0.05f, 3.0f, "%.2f");
+                ImGui::SetNextItemWidth(115.f);
+                ImGui::SliderFloat("小时/秒", &dayNight.speed, 0.05f, 3.0f, "%.2f");
             }
-            if (ImGui::Button("Dawn"))   { dayNight.timeOfDay = 6.55f; dayNight.autoCycle = false; }
+            if (ImGui::Button("日出")) { dayNight.timeOfDay = 6.55f; dayNight.autoCycle = false; }
             ImGui::SameLine();
-            if (ImGui::Button("Day"))    { dayNight.timeOfDay = 10.0f; dayNight.autoCycle = false; }
+            if (ImGui::Button("正午")) { dayNight.timeOfDay = 10.0f; dayNight.autoCycle = false; }
             ImGui::SameLine();
-            if (ImGui::Button("Sunset")) { dayNight.timeOfDay = 17.45f; dayNight.autoCycle = false; }
+            if (ImGui::Button("日落")) { dayNight.timeOfDay = 17.45f; dayNight.autoCycle = false; }
             ImGui::SameLine();
-            if (ImGui::Button("Night"))  { dayNight.timeOfDay = 23.0f; dayNight.autoCycle = false; }
+            if (ImGui::Button("深夜")) { dayNight.timeOfDay = 23.0f; dayNight.autoCycle = false; }
         }
-        if (ImGui::CollapsingHeader("Atmosphere", ImGuiTreeNodeFlags_DefaultOpen)) {
-            ImGui::Checkbox("Fog [F]", &fog.enabled);
+        if (ImGui::CollapsingHeader("大气、光束与天气", ImGuiTreeNodeFlags_DefaultOpen)) {
+            ImGui::Checkbox("开启雾气 [F]", &fog.enabled);
             ImGui::SameLine();
-            ImGui::Checkbox("Season + snow", &fog.seasonal);
-            ImGui::Checkbox("3D mist", &fog.low);
+            ImGui::Checkbox("联动季节与降雪", &fog.seasonal);
+            ImGui::Checkbox("3D 体积雾", &fog.low);
             ImGui::SameLine();
-            ImGui::Checkbox("Dynamic", &fog.dynamic);
-            ImGui::SliderFloat("Density", &fog.density, 0, 0.045f, "%.4f", ImGuiSliderFlags_AlwaysClamp);
+            ImGui::Checkbox("动态漂移", &fog.dynamic);
+            ImGui::SliderFloat("基础雾浓度", &fog.density, 0, 0.045f, "%.4f", ImGuiSliderFlags_AlwaysClamp);
             if (fog.low) {
-                ImGui::SliderFloat("Mist amount", &fog.volume, 0, 2.5f, "%.2f", ImGuiSliderFlags_AlwaysClamp);
-                ImGui::SliderFloat("Range", &fog.range, 6.f, 40.f, "%.0f m", ImGuiSliderFlags_AlwaysClamp);
-                ImGui::SliderFloat("Height", &fog.height, 0.2f, 8.f, "%.2f", ImGuiSliderFlags_AlwaysClamp);
+                ImGui::SliderFloat("雾团强度", &fog.volume, 0, 2.5f, "%.2f", ImGuiSliderFlags_AlwaysClamp);
+                ImGui::SliderFloat("雾区范围", &fog.range, 6.f, 40.f, "%.0f m", ImGuiSliderFlags_AlwaysClamp);
+                ImGui::SliderFloat("雾层高度", &fog.height, 0.2f, 8.f, "%.2f m", ImGuiSliderFlags_AlwaysClamp);
             }
-            if (fog.dynamic) ImGui::SliderFloat("Speed", &fog.speed, 0, 2.f);
-            ImGui::Checkbox("God rays (light shafts)", &fog.godRays);
+            if (fog.dynamic) ImGui::SliderFloat("雾漂移速度", &fog.speed, 0, 2.f);
+            ImGui::Checkbox("丁达尔光束 (穿透树冠)", &fog.godRays);
             if (fog.godRays)
-                ImGui::SliderFloat("Ray intensity", &fog.rayStrength, 0.f, 2.0f, "%.2f", ImGuiSliderFlags_AlwaysClamp);
+                ImGui::SliderFloat("光束强度", &fog.rayStrength, 0.f, 2.0f, "%.2f", ImGuiSliderFlags_AlwaysClamp);
             ImGui::Separator();
-            ImGui::Checkbox("Rain (splashes + wet)", &fog.rain);
+            ImGui::Checkbox("降雨效果 (雨丝 + 水洼反光)", &fog.rain);
             if (fog.rain)
-                ImGui::SliderFloat("Rain intensity", &fog.rainIntensity, 0.1f, 1.0f, "%.2f", ImGuiSliderFlags_AlwaysClamp);
-            if (ImGui::Button("Reset fog")) fog = FogSettings{};
+                ImGui::SliderFloat("降雨强度", &fog.rainIntensity, 0.1f, 1.0f, "%.2f", ImGuiSliderFlags_AlwaysClamp);
+            if (ImGui::Button("重置大气参数")) fog = FogSettings{};
         }
-        ImGui::TextDisabled("H  Hide UI     R  Reset view");
+        ImGui::TextDisabled("快捷键：H 隐藏/显示界面   R 重置视角   F 开关雾气");
     }
     ImGui::End();
 }
