@@ -6,6 +6,7 @@
 
 #include <GLFW/glfw3.h>
 
+#include <cmath>
 #include <random>
 
 bool DebugUI::init(GLFWwindow* window) {
@@ -45,12 +46,11 @@ void DebugUI::endFrame() {
 
 bool DebugUI::wantsMouse() const { return ImGui::GetIO().WantCaptureMouse; }
 
-bool DebugUI::draw(LSystemParams& p, SeasonCycle& season, bool& shadows,
+bool DebugUI::draw(LSystemParams& p, SeasonCycle& season, Presentation& presentation, bool& shadows,
                    bool& showLeaves, bool& resetView, bool& screenshot,
                    int branches, int leaves, float fps, float& windSpeed,
                    int fallingCount, int settledCount, bool& addLeafPile, bool& clearLeafPile,
-                   float& soilRadius, float& soilFeather,
-                   float& grassDensity, float& grassHeight, float& terrainRelief,
+                   float& terrainRelief,
                    DecorParams& decor, bool& decorEnabled,
                    int decorRocks, int decorShrubs, int decorFlowers,
                    ForestParams& forest, bool& forestEnabled, int forestTrees) {
@@ -118,8 +118,6 @@ bool DebugUI::draw(LSystemParams& p, SeasonCycle& season, bool& shadows,
             showLeaves = true;
             resetView = true;
             windSpeed = 2.2f;   // 恢复秋日微风
-            soilRadius = 0.0f; soilFeather = 0.12f;
-            grassDensity = 75.0f; grassHeight = 0.45f;   // Ground 滑块
             terrainRelief = 1.0f;
             clearLeafPile = true;
             decor = DecorParams{};                       // Environment 面板
@@ -132,31 +130,49 @@ bool DebugUI::draw(LSystemParams& p, SeasonCycle& season, bool& shadows,
         if (ImGui::Button("Save screenshot (P)")) screenshot = true;
     }
 
-    if (ImGui::CollapsingHeader("Wind", ImGuiTreeNodeFlags_DefaultOpen)) {
+    if (ImGui::CollapsingHeader("Environment")) {
         ImGui::PushItemWidth(180.0f);
         ImGui::SliderFloat("Wind speed", &windSpeed, 0.0f, 12.0f, "%.1f m/s");
         ImGui::SetItemTooltip("Wind strength: branches sway and leaves flutter. 0 = calm.");
-        ImGui::PopItemWidth();
-    }
-
-    if (ImGui::CollapsingHeader("Ground")) {
-        ImGui::PushItemWidth(180.0f);
         ImGui::SliderFloat("Terrain relief", &terrainRelief, 0.0f, 2.0f, "%.2fx");
         ImGui::SetItemTooltip("Procedural FBM hill height multiplier (0 = flat plane).");
-        ImGui::SliderFloat("Soil radius", &soilRadius, 0.0f, 8.0f, "%.1f m");
-        ImGui::SetItemTooltip("Soil and grass patch around the roots. 0 = off.");
-        ImGui::BeginDisabled(soilRadius <= 0.0f);
-        ImGui::SliderFloat("Soil feather", &soilFeather, 0.0f, 1.0f, "%.2f");
-        ImGui::SetItemTooltip("Width of the soft transition at the soil edge (0.12 = crisp).");
-        ImGui::EndDisabled();
-        ImGui::SliderFloat("Grass density", &grassDensity, 0.0f, 120.0f, "%.0f /m²");
-        ImGui::SetItemTooltip("Density of natural grass tufts (and soil disc grass when enabled). 0 = off.");
-        ImGui::SliderFloat("Grass height", &grassHeight, 0.10f, 0.80f, "%.2f m");
-        ImGui::SetItemTooltip("Max blade height for grass tufts.");
         ImGui::PopItemWidth();
-    }
 
-    if (ImGui::CollapsingHeader("Environment")) {
+        ImGui::Separator();
+        ImGui::TextDisabled("3D fallen leaf pile: %d leaves", settledCount);
+        if (ImGui::Button("Add leaf pile (+350)")) addLeafPile = true;
+        if (settledCount > 0) {
+            ImGui::SameLine();
+            if (ImGui::Button("Clear leaf pile")) clearLeafPile = true;
+        }
+
+        ImGui::Separator();
+        ImGui::TextDisabled("Atmosphere");
+        FogSettings& fog = presentation.fog;
+        ImGui::Checkbox("Fog [F]", &fog.enabled);
+        ImGui::SameLine();
+        ImGui::Checkbox("Season + snow", &fog.seasonal);
+        ImGui::Checkbox("3D mist", &fog.low);
+        ImGui::SameLine();
+        ImGui::Checkbox("Dynamic", &fog.dynamic);
+        ImGui::PushItemWidth(180.0f);
+        ImGui::SliderFloat("Density", &fog.density, 0, 0.045f, "%.4f", ImGuiSliderFlags_AlwaysClamp);
+        if (fog.low) {
+            ImGui::SliderFloat("Mist amount", &fog.volume, 0, 2.5f, "%.2f", ImGuiSliderFlags_AlwaysClamp);
+            ImGui::SliderFloat("Range", &fog.range, 6.f, 40.f, "%.0f m", ImGuiSliderFlags_AlwaysClamp);
+            ImGui::SliderFloat("Height", &fog.height, 0.2f, 8.f, "%.2f", ImGuiSliderFlags_AlwaysClamp);
+        }
+        if (fog.dynamic) ImGui::SliderFloat("Speed", &fog.speed, 0, 2.f);
+        ImGui::Checkbox("God rays (light shafts)", &fog.godRays);
+        if (fog.godRays)
+            ImGui::SliderFloat("Ray intensity", &fog.rayStrength, 0.f, 2.0f, "%.2f", ImGuiSliderFlags_AlwaysClamp);
+        ImGui::Checkbox("Rain (splashes + wet)", &fog.rain);
+        if (fog.rain)
+            ImGui::SliderFloat("Rain intensity", &fog.rainIntensity, 0.1f, 1.0f, "%.2f", ImGuiSliderFlags_AlwaysClamp);
+        ImGui::PopItemWidth();
+        if (ImGui::Button("Reset fog")) fog = FogSettings{};
+
+        ImGui::Separator();
         ImGui::Checkbox("Scatter rocks, shrubs, flowers", &decorEnabled);
         ImGui::SetItemTooltip("Environment decoration (rocks / shrubs / wildflowers) around the tree.");
         ImGui::TextDisabled("drawn: %d rocks   %d shrubs   %d flowers",
@@ -200,10 +216,13 @@ bool DebugUI::draw(LSystemParams& p, SeasonCycle& season, bool& shadows,
         ImGui::EndDisabled();
     }
 
-    if (ImGui::CollapsingHeader("Seasons")) {
+    if (ImGui::CollapsingHeader("Time")) {
+        ImGui::TextDisabled("Seasons");
+        ImGui::PushItemWidth(180.0f);
         ImGui::SliderFloat("speed", &season.speed, 0.0f, 0.5f, "%.3f /s");
         float phase = season.phase();
         if (ImGui::SliderFloat("phase", &phase, 0.0f, 4.0f, "%.2f")) season.setPhase(phase);
+        ImGui::PopItemWidth();
         if (ImGui::Button("Spring")) {
             season.setPhase(0.0f);
             if (p.sakura) dirty = true;
@@ -214,12 +233,34 @@ bool DebugUI::draw(LSystemParams& p, SeasonCycle& season, bool& shadows,
         if (ImGui::Button("Autumn")) season.setPhase(2.0f);
         ImGui::SameLine();
         if (ImGui::Button("Winter")) season.setPhase(3.0f);
-        ImGui::TextDisabled("3D fallen leaf pile: %d leaves", settledCount);
-        if (ImGui::Button("Add leaf pile (+350)")) addLeafPile = true;
-        if (settledCount > 0) {
+
+        ImGui::Separator();
+        ImGui::TextDisabled("Day & Night");
+        DayNightSettings& dn = presentation.dayNight;
+        const float h = std::fmod(std::fmod(dn.timeOfDay, 24.f) + 24.f, 24.f);
+        const int hh = (int)h;
+        const int mm = (int)((h - (float)hh) * 60.f);
+        const char* dayPhase = (h >= 5.5f && h < 8.0f)   ? "Dawn"
+                             : (h >= 8.0f && h < 16.5f)  ? "Day"
+                             : (h >= 16.5f && h < 19.2f) ? "Sunset"
+                                                         : "Night";
+        ImGui::Text("Clock: %02d:%02d  (%s)", hh, mm, dayPhase);
+        ImGui::PushItemWidth(180.0f);
+        ImGui::SliderFloat("Time (h)", &dn.timeOfDay, 0.f, 24.f, "%.2f h", ImGuiSliderFlags_AlwaysClamp);
+        ImGui::PopItemWidth();
+        ImGui::Checkbox("Auto cycle", &dn.autoCycle);
+        if (dn.autoCycle) {
             ImGui::SameLine();
-            if (ImGui::Button("Clear leaf pile")) clearLeafPile = true;
+            ImGui::SetNextItemWidth(120.f);
+            ImGui::SliderFloat("h/s", &dn.speed, 0.05f, 3.0f, "%.2f");
         }
+        if (ImGui::Button("Dawn"))   { dn.timeOfDay = 6.55f; dn.autoCycle = false; }
+        ImGui::SameLine();
+        if (ImGui::Button("Day"))    { dn.timeOfDay = 10.0f; dn.autoCycle = false; }
+        ImGui::SameLine();
+        if (ImGui::Button("Sunset")) { dn.timeOfDay = 17.45f; dn.autoCycle = false; }
+        ImGui::SameLine();
+        if (ImGui::Button("Night"))  { dn.timeOfDay = 23.0f; dn.autoCycle = false; }
     }
 
     if (ImGui::CollapsingHeader("Render")) {

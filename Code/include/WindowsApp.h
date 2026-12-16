@@ -6,7 +6,6 @@
 #include "Decor.h"
 #include "FallingLeaves.h"
 #include "Forest.h"
-#include "Grass.h"
 #include "Ground.h"
 #include "LSystem.h"
 #include "Season.h"
@@ -51,6 +50,7 @@ private:
     bool createWindow(const char* title);
     void handleInput(float dt);
     void resetComparisonView();
+    void resetAllToDefaults();   // System 面板“全部回到默认状态”：恢复到程序启动状态
     void render();
     void shadowPass(const glm::mat4& lightMat, const SeasonLook& look, int indexA);
     void applyLighting(const Shader& sh, const SeasonLook& look, const DayNightState& dn,
@@ -78,7 +78,6 @@ private:
     Shader skyShader_;
     Shader depthShader_;
     Shader depthLeafShader_;
-    Shader grassShader_;        // 土壤圈上的草
     Shader decorShader_;        // 环境点缀（石头 / 灌木 / 野花）
     Shader depthDecorShader_;   // 点缀的阴影 pass（实例化 + 风摆 + 叶卡 alpha 裁剪）
     Shader decorShadowShader_;  // 点缀的接地阴影贴片（太阳角高时补"站在地上"的暗部）
@@ -98,25 +97,15 @@ private:
     float     windSpeed_ = 2.2f;   // 默认秋日微风 (m/s)，首帧即有轻盈飘叶与散落积叶
     float     windTime_  = 0.0f;   // 风动画时间（每帧取 glfwGetTime）
     FallingLeaves falling_;        // 落叶粒子系统（量随风速，物理下落）
-    float soilRadius_  = 0.0f;   // 树根土壤圈半径（米）
-    float soilFeather_ = 0.12f;  // 土壤圈边缘过渡宽度（0~1，默认窄边不留绿雾）
-    float grassDensity_ = 75.0f; // 土壤圈上的草密度（丛/m²，0 = 关闭）；每丛 5~8 片叶
-    float grassHeight_  = 0.45f; // 草叶高度上限（米）；每株随机 [0.20, 上限]，不高不矮
     float terrainRelief_ = 1.0f; // FBM 地形起伏倍率（0 = 纯平面，1 = 自然丘陵）
     float lastTerrainRelief_ = 1.0f;
-    float lastGrassDensity_ = -1.0f, lastGrassHeight_ = -1.0f;
-    float lastGrassRadius_  = -1.0f, lastGrassSeed_    = -1.0f;   // 重建去重
-    float lastGrassRelief_  = -1.0f;
-    bool  lastGrassMeadow_  = false;
-    unsigned lastGrassDecorSig_ = 0;
-    Grass grass_;              // 土壤圈 + 自然丛生草簇（实例化草叶）
 
     // ---- 环境点缀：随机石头 / 灌木 / 野花 ----
     Decor       decor_;
     DecorParams decorParams_;                    // 数量、半径、尺寸、种子（UI Environment 面板）
     bool        decorEnabled_ = true;            // 总开关（--no-decor 可关，便于 A/B 对比）
     int         lastDecorRocks_ = -1, lastDecorShrubs_ = -1, lastDecorFlowers_ = -1;
-    float       lastDecorRadius_ = -1.0f, lastDecorRockScale_ = -1.0f, lastDecorSoil_ = -1.0f;
+    float       lastDecorRadius_ = -1.0f, lastDecorRockScale_ = -1.0f;
     float       lastDecorRelief_ = -1.0f;
     unsigned    lastDecorSeed_ = 0;              // 重建去重
 
@@ -144,10 +133,8 @@ private:
     float     rainEffective_ = 0.0f; // 实际降雨强度（冬季深雪时自动切换为雪）
     float     wetness_       = 0.0f; // 表面湿润度 0~1（降雨渐湿、停雨渐干）
     float     winterWeight() const;
-    float     summerWeight() const;   // 夏季草色更鲜绿
     float     autumnWeight() const;
-    void      buildGrass();   // (re)生成土壤圈草：密度/高度/半径/树种子变化时重建
-    void      buildDecor();   // (re)撒环境点缀：数量/半径/尺寸/种子/土壤半径变化时重建
+    void      buildDecor();   // (re)撒环境点缀：数量/半径/尺寸/种子/地形变化时重建
     void      buildForest();  // (re)生成外围多树种森林：仅开启且参数变化时重建
     void      drawDecor(const glm::mat4& vp, const glm::mat4& lightMat, const SeasonLook& look,
                         const DayNightState& dn, int indexA, int indexB, float blend,

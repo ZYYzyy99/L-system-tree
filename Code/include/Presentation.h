@@ -21,9 +21,10 @@ public:
     FogSettings fog;
     DayNightSettings dayNight;
     bool visible = true;
-    void draw(Camera&);
+    void draw(Camera&, bool& resetAll);
     void update(float dt, Camera&, SeasonCycle&);
     void toggle();
+    void resetAll();   // 恢复面板与大气/昼夜参数的启动默认值，并停止演示与镜头运动
     void setHome(const Camera& view) { cancel(); base = view; }
     void cancel();
     void sample(float seconds, Camera&, SeasonCycle&) const;

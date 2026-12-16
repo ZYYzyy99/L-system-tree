@@ -35,6 +35,18 @@ void Presentation::cancel() {
     active = paused = orbit = zoom = false;
 }
 
+void Presentation::resetAll() {
+    fog = FogSettings{};
+    dayNight = DayNightSettings{};
+    cancel();
+    loop = true;
+    seasons = true;
+    elapsed = 0;
+    rate = 10;
+    amplitude = 0.22f;
+    zoomTime = 0;
+}
+
 void Presentation::toggle() {
     if (active) {
         if (elapsed >= duration) elapsed = 0;
@@ -83,10 +95,10 @@ void Presentation::update(float dt, Camera& camera, SeasonCycle& season) {
     }
 }
 
-void Presentation::draw(Camera& camera) {
+void Presentation::draw(Camera& camera, bool& resetAll) {
     ImGui::SetNextWindowPos(ImVec2(ImGui::GetIO().DisplaySize.x - 12, 12), ImGuiCond_FirstUseEver, ImVec2(1,0));
     ImGui::SetNextWindowSizeConstraints(ImVec2(312, 0), ImVec2(370, 550));
-    if (ImGui::Begin("Four seasons", nullptr, ImGuiWindowFlags_AlwaysAutoResize)) {
+    if (ImGui::Begin("System", nullptr, ImGuiWindowFlags_AlwaysAutoResize)) {
         if (ImGui::Button(!active ? "Play demo [Space]" : paused ? "Resume [Space]" : "Pause [Space]")) toggle();
         ImGui::SameLine();
         if (ImGui::Button("Stop")) { if (active) camera = base; cancel(); }
@@ -102,53 +114,12 @@ void Presentation::draw(Camera& camera) {
             if (ImGui::Checkbox("Auto zoom", &zoom)) { zoomBase = camera.distance; zoomTime = 0; }
             ImGui::SliderFloat("Zoom range", &amplitude, 0, 0.48f);
         }
-        if (ImGui::CollapsingHeader("Day & Night", ImGuiTreeNodeFlags_DefaultOpen)) {
-            const float h = std::fmod(std::fmod(dayNight.timeOfDay, 24.f) + 24.f, 24.f);
-            const int hh = (int)h;
-            const int mm = (int)((h - (float)hh) * 60.f);
-            const char* phase = (h >= 5.5f && h < 8.0f)   ? "Dawn"
-                              : (h >= 8.0f && h < 16.5f)  ? "Day"
-                              : (h >= 16.5f && h < 19.2f) ? "Sunset"
-                                                          : "Night";
-            ImGui::Text("Clock: %02d:%02d  (%s)", hh, mm, phase);
-            ImGui::SliderFloat("Time (h)", &dayNight.timeOfDay, 0.f, 24.f, "%.2f h", ImGuiSliderFlags_AlwaysClamp);
-            ImGui::Checkbox("Auto cycle", &dayNight.autoCycle);
-            if (dayNight.autoCycle) {
-                ImGui::SameLine();
-                ImGui::SetNextItemWidth(120.f);
-                ImGui::SliderFloat("h/s", &dayNight.speed, 0.05f, 3.0f, "%.2f");
-            }
-            if (ImGui::Button("Dawn"))   { dayNight.timeOfDay = 6.55f; dayNight.autoCycle = false; }
-            ImGui::SameLine();
-            if (ImGui::Button("Day"))    { dayNight.timeOfDay = 10.0f; dayNight.autoCycle = false; }
-            ImGui::SameLine();
-            if (ImGui::Button("Sunset")) { dayNight.timeOfDay = 17.45f; dayNight.autoCycle = false; }
-            ImGui::SameLine();
-            if (ImGui::Button("Night"))  { dayNight.timeOfDay = 23.0f; dayNight.autoCycle = false; }
+        ImGui::Separator();
+        if (ImGui::Button("Reset all to defaults")) {
+            resetAll = true;
         }
-        if (ImGui::CollapsingHeader("Atmosphere", ImGuiTreeNodeFlags_DefaultOpen)) {
-            ImGui::Checkbox("Fog [F]", &fog.enabled);
-            ImGui::SameLine();
-            ImGui::Checkbox("Season + snow", &fog.seasonal);
-            ImGui::Checkbox("3D mist", &fog.low);
-            ImGui::SameLine();
-            ImGui::Checkbox("Dynamic", &fog.dynamic);
-            ImGui::SliderFloat("Density", &fog.density, 0, 0.045f, "%.4f", ImGuiSliderFlags_AlwaysClamp);
-            if (fog.low) {
-                ImGui::SliderFloat("Mist amount", &fog.volume, 0, 2.5f, "%.2f", ImGuiSliderFlags_AlwaysClamp);
-                ImGui::SliderFloat("Range", &fog.range, 6.f, 40.f, "%.0f m", ImGuiSliderFlags_AlwaysClamp);
-                ImGui::SliderFloat("Height", &fog.height, 0.2f, 8.f, "%.2f", ImGuiSliderFlags_AlwaysClamp);
-            }
-            if (fog.dynamic) ImGui::SliderFloat("Speed", &fog.speed, 0, 2.f);
-            ImGui::Checkbox("God rays (light shafts)", &fog.godRays);
-            if (fog.godRays)
-                ImGui::SliderFloat("Ray intensity", &fog.rayStrength, 0.f, 2.0f, "%.2f", ImGuiSliderFlags_AlwaysClamp);
-            ImGui::Separator();
-            ImGui::Checkbox("Rain (splashes + wet)", &fog.rain);
-            if (fog.rain)
-                ImGui::SliderFloat("Rain intensity", &fog.rainIntensity, 0.1f, 1.0f, "%.2f", ImGuiSliderFlags_AlwaysClamp);
-            if (ImGui::Button("Reset fog")) fog = FogSettings{};
-        }
+        ImGui::SetItemTooltip("Restore the whole scene to its startup state: tree, season, time, "
+                              "weather, wind, decorations and camera.");
         ImGui::TextDisabled("H  Hide UI     R  Reset view");
     }
     ImGui::End();
