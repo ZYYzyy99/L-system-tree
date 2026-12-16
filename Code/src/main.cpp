@@ -33,7 +33,7 @@ int main(int argc, char** argv) {
     }
 
     WindowsApp app;
-    if (!app.init("L-System Tree", 1600, 900, mode.empty())) return 1;
+    if (!app.init("L-System 三维分形树", 1600, 900, mode.empty())) return 1;
     if (wind >= 0.0f) app.setWindSpeed(wind);
     else if (!mode.empty() && mode != "--capture-leafpile") app.setWindSpeed(0.0f);
     app.setDecorEnabled(decor);

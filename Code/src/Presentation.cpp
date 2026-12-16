@@ -96,31 +96,30 @@ void Presentation::update(float dt, Camera& camera, SeasonCycle& season) {
 }
 
 void Presentation::draw(Camera& camera, bool& resetAll) {
-    ImGui::SetNextWindowPos(ImVec2(ImGui::GetIO().DisplaySize.x - 12, 12), ImGuiCond_FirstUseEver, ImVec2(1,0));
-    ImGui::SetNextWindowSizeConstraints(ImVec2(312, 0), ImVec2(370, 550));
-    if (ImGui::Begin("System", nullptr, ImGuiWindowFlags_AlwaysAutoResize)) {
-        if (ImGui::Button(!active ? "Play demo [Space]" : paused ? "Resume [Space]" : "Pause [Space]")) toggle();
+    ImGui::SetNextWindowPos(ImVec2(ImGui::GetIO().DisplaySize.x - 12, 12), ImGuiCond_FirstUseEver, ImVec2(1, 0));
+    ImGui::SetNextWindowSizeConstraints(ImVec2(335, 0), ImVec2(400, 620));
+    if (ImGui::Begin("系统", nullptr, ImGuiWindowFlags_AlwaysAutoResize)) {
+        if (ImGui::Button(!active ? "播放四季演示 [空格]" : paused ? "继续演示 [空格]" : "暂停演示 [空格]")) toggle();
         ImGui::SameLine();
-        if (ImGui::Button("Stop")) { if (active) camera = base; cancel(); }
-        ImGui::Checkbox("Loop", &loop);
+        if (ImGui::Button("停止")) { if (active) camera = base; cancel(); }
+        ImGui::Checkbox("循环播放", &loop);
         ImGui::SameLine();
-        ImGui::Checkbox("Auto seasons", &seasons);
+        ImGui::Checkbox("自动四季轮换", &seasons);
         if (active) {
-            if (ImGui::SliderFloat("Timeline", &elapsed, 0, duration, "%.1f / 40 s", ImGuiSliderFlags_AlwaysClamp)) paused = true;
-            ImGui::TextDisabled("Drag scene or scroll to take control");
-        } else if (ImGui::CollapsingHeader("Camera motion")) {
-            ImGui::Checkbox("Auto orbit", &orbit);
-            ImGui::SliderFloat("Rotation", &rate, -30, 30, "%.1f deg/s");
-            if (ImGui::Checkbox("Auto zoom", &zoom)) { zoomBase = camera.distance; zoomTime = 0; }
-            ImGui::SliderFloat("Zoom range", &amplitude, 0, 0.48f);
+            if (ImGui::SliderFloat("演示进度", &elapsed, 0, duration, "%.1f / 40 s", ImGuiSliderFlags_AlwaysClamp)) paused = true;
+            ImGui::TextDisabled("拖动画面或滚动滚轮可随时接管镜头");
+        } else if (ImGui::CollapsingHeader("镜头自动运动")) {
+            ImGui::Checkbox("自动环绕", &orbit);
+            ImGui::SliderFloat("环绕角速度", &rate, -30, 30, "%.1f °/s");
+            if (ImGui::Checkbox("自动推拉", &zoom)) { zoomBase = camera.distance; zoomTime = 0; }
+            ImGui::SliderFloat("推拉幅度", &amplitude, 0, 0.48f);
         }
         ImGui::Separator();
-        if (ImGui::Button("Reset all to defaults")) {
+        if (ImGui::Button("全部回到默认状态")) {
             resetAll = true;
         }
-        ImGui::SetItemTooltip("Restore the whole scene to its startup state: tree, season, time, "
-                              "weather, wind, decorations and camera.");
-        ImGui::TextDisabled("H  Hide UI     R  Reset view");
+        ImGui::SetItemTooltip("将树形、季节、时间、天气、风速、点缀、森林与相机等全部恢复到程序启动时的状态。");
+        ImGui::TextDisabled("快捷键：H 隐藏/显示界面   R 重置视角   F 开关雾气");
     }
     ImGui::End();
 }
